@@ -69,10 +69,16 @@ springdoc:
 tomato:
   eval:
     enabled: ${EVAL_ENABLED:false}
+    max-riders: ${EVAL_MAX_RIDERS:500}
+    max-restaurants: ${EVAL_MAX_RESTAURANTS:100}
+    max-customers: ${EVAL_MAX_CUSTOMERS:1000}
+    max-total-actors: ${EVAL_MAX_TOTAL_ACTORS:1500}
+    max-rider-capacity: ${EVAL_MAX_RIDER_CAPACITY:50}
   security:
     jwt-secret: ${JWT_SECRET:}
     jwt-issuer: ${JWT_ISSUER:tomato-live}
     jwt-audience: ${JWT_AUDIENCE:tomato-live-api}
+    jwt-ttl-seconds: ${JWT_TTL_SECONDS:86400}
   payments:
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}

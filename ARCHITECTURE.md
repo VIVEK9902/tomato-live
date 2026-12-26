@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phase 01 foundation and Phase 02 containerization/CI are implemented and locally verified. Domain modules (auth, orders, payments, Redis GEO, dispatch worker, SSE, AI support) and cloud provisioning remain planned/pending as noted below.
+> **Status:** Phase 01 foundation, Phase 02 containerization/CI, and Phase 03 authentication/actors/evaluation API are implemented and locally verified. Domain modules (orders, payments, Redis GEO, dispatch worker, SSE, AI support) and cloud provisioning remain planned/pending.
 
 ## System Overview
 
@@ -25,8 +25,13 @@ flowchart LR
 - `InfrastructureHealthIndicator` — Verifies live connectivity to PostgreSQL (`SELECT 1`) and Redis (`PING`). Default Spring Boot `db` and `redis` health indicators are disabled (`management.health.db.enabled: false`, `management.health.redis.enabled: false`) to avoid redundant checks and Redis `INFO` incompatibilities on restricted managed hosts. Public `/actuator/health` hides component details (`show-details: never`).
 - `V1__init_baseline.sql` — Minimal idempotent Flyway migration (`service_metadata`) proving migration execution and safe restarts.
 
-## Target Data Model Outline (Phases 03–08)
-- `actors` — UUID, role (`CUSTOMER`, `RESTAURANT`, `RIDER`, `ADMIN`), coordinates, rider capacity.
+## Implemented in Phase 03 (Auth, Actors, Evaluation API)
+- **Flyway `V2__create_actors_and_profiles.sql`:** Adds `actors` (`id`, `role`, `display_name`, `is_active`, `created_at`, `updated_at`, `UNIQUE (id, role)`), `customer_profiles`, `restaurant_profiles`, and `rider_profiles` (`capacity > 0`, lockable row for Phases 07–08 via `SELECT ... FOR UPDATE`). Composite `(actor_id, role)` foreign keys guarantee role/profile consistency declaratively. Live rider coordinates are intentionally excluded and deferred to Redis GEO (Phase 06).
+- **JWT authentication (`com.tomato.live.auth`):** HS256 via Spring Security OAuth2 Resource Server + Nimbus (`JwtConfig`, `JwtProperties`, `JwtTokenService`, `ActorJwtValidator`, `JwtRoleAuthenticationConverter`). Requires a strictly Base64-encoded `JWT_SECRET` of ≥32 bytes (256 bits) — fails fast at startup if missing/weak. Pins `MacAlgorithm.HS256`, validates `iss`, `aud`, `exp`, `iat` (explicitly verified on the parsed `SignedJWT` payload so Spring cannot synthesize it), `jti`, UUID `sub`, and known `ActorRole`, and re-checks DB existence, `is_active = true`, and role match on every authenticated request.
+- **Authorization & error handling:** `SecurityConfig` enables `@EnableMethodSecurity`, permits `ASYNC`/`ERROR` dispatches (preserving initial `REQUEST` auth for future SSE), keeps `POST /api/eval/actors` flag-gated (returns `404` when `EVAL_ENABLED=false`), and rejects all other unauthenticated business routes with uniform JSON. `RequestIdFilter` assigns/echoes `X-Request-Id` shared by security handlers and `GlobalExceptionHandler`. `CurrentActor` provides reusable `requireActor()`, `requireRole()`, and `requireSelfOrAdmin()` helpers.
+- **Evaluation API (`com.tomato.live.evaluation`) & Admin CLI:** `POST /api/eval/actors` validates bounds/coordinates and batch-inserts `actors` + profiles inside one `@Transactional` boundary (`ActorProvisioningService`), returning exact snake_case JSON (`riders`, `restaurants`, `customers`, no wrapper, never `ADMIN`). Initial rider Redis GEO presence seeding is deferred to Phase 06. `GET /api/auth/me` verifies bearer tokens and returns the current actor (`capacity` included for riders only). `AdminProvisioningRunner` (`@Profile("admin-provision")`) is an operator-only CLI runner with no HTTP endpoint.
+
+## Target Data Model Outline (Phases 04–08)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.

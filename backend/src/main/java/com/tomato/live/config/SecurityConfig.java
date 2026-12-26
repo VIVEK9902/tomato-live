@@ -1,25 +1,32 @@
 package com.tomato.live.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tomato.live.auth.security.JwtRoleAuthenticationConverter;
 import com.tomato.live.common.error.ApiErrorResponse;
+import com.tomato.live.common.web.RequestIdFilter;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 
 import java.io.IOException;
-import java.util.UUID;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private static final String[] PUBLIC_PATHS = {
@@ -34,9 +41,17 @@ public class SecurityConfig {
     };
 
     private final ObjectMapper objectMapper;
+    private final JwtDecoder jwtDecoder;
+    private final JwtRoleAuthenticationConverter jwtRoleAuthenticationConverter;
 
-    public SecurityConfig(ObjectMapper objectMapper) {
+    public SecurityConfig(
+            ObjectMapper objectMapper,
+            JwtDecoder jwtDecoder,
+            JwtRoleAuthenticationConverter jwtRoleAuthenticationConverter
+    ) {
         this.objectMapper = objectMapper;
+        this.jwtDecoder = jwtDecoder;
+        this.jwtRoleAuthenticationConverter = jwtRoleAuthenticationConverter;
     }
 
     @Bean
@@ -48,8 +63,21 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Permit ASYNC and ERROR dispatches while retaining initial REQUEST authorization (supports future SSE streams).
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
+                        // Flag-gated inside EvalActorsService (returns 404 when EVAL_ENABLED=false).
+                        .requestMatchers(HttpMethod.POST, "/api/eval/actors").permitAll()
+                        // Phase 05 will add POST /api/payments/webhook here (raw-body HMAC verified, no JWT).
                         .anyRequest().authenticated()
+                )
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(jwtRoleAuthenticationConverter)
+                        )
+                        .authenticationEntryPoint(jsonAuthenticationEntryPoint())
+                        .accessDeniedHandler(jsonAccessDeniedHandler())
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(jsonAuthenticationEntryPoint())
@@ -60,6 +88,7 @@ public class SecurityConfig {
 
     private AuthenticationEntryPoint jsonAuthenticationEntryPoint() {
         return (request, response, authException) -> writeJsonError(
+                request,
                 response,
                 HttpStatus.UNAUTHORIZED,
                 "UNAUTHORIZED",
@@ -69,6 +98,7 @@ public class SecurityConfig {
 
     private AccessDeniedHandler jsonAccessDeniedHandler() {
         return (request, response, accessDeniedException) -> writeJsonError(
+                request,
                 response,
                 HttpStatus.FORBIDDEN,
                 "FORBIDDEN",
@@ -76,11 +106,17 @@ public class SecurityConfig {
         );
     }
 
-    private void writeJsonError(HttpServletResponse response, HttpStatus status, String code, String message)
-            throws IOException {
+    private void writeJsonError(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            HttpStatus status,
+            String code,
+            String message
+    ) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        ApiErrorResponse payload = ApiErrorResponse.of(code, message, UUID.randomUUID().toString());
+        String requestId = RequestIdFilter.resolveRequestId(request);
+        ApiErrorResponse payload = ApiErrorResponse.of(code, message, requestId);
         objectMapper.writeValue(response.getOutputStream(), payload);
     }
 }

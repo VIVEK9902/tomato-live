@@ -3,8 +3,8 @@
 | Phase | Scope | Mandatory / Optional | Status | Notes |
 |---|---|---|---|---|
 | 01 | Foundation, docs, Postgres/Redis Compose, Flyway, `/docs`, health, public repo | Mandatory | Done | Pushed `5c3cd91`; repo verified public |
-| 02 | Dockerfile, GitHub Actions CI, public hosting smoke test | Mandatory | In Progress | Local Docker, tests, restart & dynamic `PORT` verified; push/CI next; Railway pending |
-| 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Pending | — |
+| 02 | Dockerfile, GitHub Actions CI, public hosting smoke test | Mandatory | In Progress | Local Docker & CI passed ([run 51973434305](https://github.com/VIVEK9902/tomato-live/actions/runs/51973434305)); Railway pending |
+| 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Done (Local) | `V2`, HS256 JWT, `eval/actors`, `auth/me`, admin CLI; 11 unit + 13 ITs passed; push/CI next |
 | 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Pending | — |
 | 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Pending | — |
 | 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Pending | — |
@@ -36,5 +36,15 @@
 - [x] Create `.github/workflows/ci.yml` (`mvnw clean verify` + Docker build, minimal `contents: read` permissions)
 - [x] Write `docs/DEPLOYMENT.md` for Railway setup and troubleshooting
 - [x] Run local Docker/Compose checks, `mvnw clean verify` (2 unit + 5 ITs), `docker build` (`389MB`, non-root `tomato`), dynamic `PORT=9091` test, HTTP & graceful restart verification
-- [ ] Commit, push to `origin main`, and verify GitHub Actions CI run
+- [x] Commit, push to `origin main` (`50a2ca0`), and verify GitHub Actions CI run ([51973434305](https://github.com/VIVEK9902/tomato-live/actions/runs/51973434305), `success`)
 - [ ] Provision Railway services and verify live public HTTPS URL (backlog if account auth is pending)
+
+## Phase 03 Checklist
+- [x] Add forward-only `V2__create_actors_and_profiles.sql` with composite `(actor_id, role)` foreign keys and positive rider capacity
+- [x] Implement HS256 JWT generation/validation (`JwtProperties`, `JwtConfig`, `JwtTokenService`, `ActorJwtValidator`, `JwtRoleAuthenticationConverter`, `CurrentActor`)
+- [x] Extend `SecurityConfig`, add `RequestIdFilter` + `GlobalExceptionHandler` + `ApiException` + `GeoValidation`
+- [x] Implement `POST /api/eval/actors` (flag-gated, batch insert, exact contract, no `ADMIN`), `GET /api/auth/me`, and `AdminProvisioningRunner` (`@Profile("admin-provision")`)
+- [x] Update OpenAPI annotations (`/api/eval/actors` unauthenticated, `/api/auth/me` with `bearerAuth`) and upgrade CI actions (`checkout@v7`, `setup-java@v6`, `upload-artifact@v7`)
+- [x] Run `.\mvnw.cmd -B clean verify` (`11` unit + `13` Testcontainers ITs passed; 410-actor batch provisioned in `687 ms`)
+- [x] Verify Docker rebuild, `EVAL_ENABLED=false` (`404`), `EVAL_ENABLED=true` (`200`), `/api/auth/me` (all roles + `401`), restart token validity, and Flyway `V1` + `V2`
+- [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

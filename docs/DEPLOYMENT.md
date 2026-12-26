@@ -46,10 +46,13 @@ Set these under **Variables** in the Railway dashboard (using placeholders below
 | `REDIS_URL` | `${{Redis.REDIS_URL}}` | Private `redis://default:<password>@<host>:6379` (supports `rediss://` for TLS) |
 | `DB_POOL_MAX_SIZE` | `10` | Appropriate for small managed Postgres tiers |
 | `DB_POOL_MIN_IDLE` | `2` | Keeps warm connections low |
-| `EVAL_ENABLED` | `false` | **Keep `false` until Phase 03** (`POST /api/eval/actors` implemented) |
-| `JWT_SECRET` | `<32+ random bytes>` | Required in Phase 03+ |
+| `EVAL_ENABLED` | `true` *(for assessment)* | Keep `false` on non-eval environments; set `true` for the assessment deployment (`POST /api/eval/actors` is now live as of Phase 03) |
+| `EVAL_MAX_RIDERS` / `EVAL_MAX_RESTAURANTS` / `EVAL_MAX_CUSTOMERS` | `500` / `100` / `1000` | Optional upper bounds for `POST /api/eval/actors` |
+| `EVAL_MAX_TOTAL_ACTORS` / `EVAL_MAX_RIDER_CAPACITY` | `1500` / `50` | Optional batch total & capacity bounds |
+| `JWT_SECRET` | `<base64 of 32+ random bytes>` | **Required** at startup (HS256; e.g. `openssl rand -base64 32`). App fails fast if missing, non-Base64, or `<32` decoded bytes |
 | `JWT_ISSUER` | `tomato-live` | JWT issuer claim |
 | `JWT_AUDIENCE` | `tomato-live-api` | JWT audience claim |
+| `JWT_TTL_SECONDS` | `86400` | Issued actor token lifetime (seconds) |
 | `PAYMENT_WEBHOOK_SECRET` | `<evaluator secret>` | Set privately in Phase 05+ only |
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay skew tolerance |
 | `DISPATCH_SEARCH_RADIUS_KM` | `5.0` | Phase 06+ |

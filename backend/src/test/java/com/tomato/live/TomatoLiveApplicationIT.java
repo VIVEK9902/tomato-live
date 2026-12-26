@@ -17,6 +17,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import java.security.SecureRandom;
+import java.util.Base64;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -37,8 +40,12 @@ class TomatoLiveApplicationIT {
             new RedisContainer(DockerImageName.parse("redis:7.4.2-alpine"));
 
     @DynamicPropertySource
-    static void registerRedisUrl(DynamicPropertyRegistry registry) {
+    static void registerDynamicProperties(DynamicPropertyRegistry registry) {
+        byte[] keyBytes = new byte[32];
+        new SecureRandom().nextBytes(keyBytes);
+        String testSecret = Base64.getEncoder().encodeToString(keyBytes);
         registry.add("spring.data.redis.url", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
+        registry.add("tomato.security.jwt-secret", () -> testSecret);
     }
 
     @Autowired

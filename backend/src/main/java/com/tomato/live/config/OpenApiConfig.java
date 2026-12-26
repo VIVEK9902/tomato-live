@@ -15,13 +15,13 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Tomato Live API")
-                        .version("0.1.0")
-                        .description("Food delivery dispatch and live tracking backend. Phase 01 foundation."))
+                        .version("0.2.0")
+                        .description("Food delivery dispatch and live tracking backend. Phase 03: HS256 JWT authentication, role authorization, and flag-gated POST /api/eval/actors. Use POST /api/eval/actors to mint disposable tokens, click Authorize, and test GET /api/auth/me."))
                 .components(new Components()
                         .addSecuritySchemes("bearerAuth", new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
                                 .bearerFormat("JWT")
-                                .description("Bearer JWT issued for scoped actors (implemented in Phase 03).")));
+                                .description("HS256 bearer JWT issued via POST /api/eval/actors (CUSTOMER, RESTAURANT, RIDER) or operator CLI (ADMIN).")));
     }
 }
