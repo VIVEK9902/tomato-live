@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phase 01 foundation is implemented. Domain modules (auth, orders, payments, Redis GEO, dispatch worker, SSE, AI support) are planned in subsequent phases and shown below as the target architecture.
+> **Status:** Phase 01 foundation and Phase 02 containerization/CI are implemented and locally verified. Domain modules (auth, orders, payments, Redis GEO, dispatch worker, SSE, AI support) and cloud provisioning remain planned/pending as noted below.
 
 ## System Overview
 
@@ -34,6 +34,11 @@ flowchart LR
 - `dispatch_jobs` — durable queue keyed by `order_id` with `due_at`, `state`, `attempts`, `lease_until`, `claim_token`, `last_error_code`.
 - `offers` — pending/terminal offer lifecycle with partial unique index enforcing at most one pending offer per order.
 - `assignments` — unique `order_id`, `rider_id`, `accepted_offer_id`, `released_at`.
+
+## Containerization & Cloud Deployment Topology (Phase 02)
+- **Root `Dockerfile`:** Two-stage build using `eclipse-temurin:21-jdk-alpine` (copies Maven wrapper + `pom.xml` first for layer caching, builds the JAR) and `eclipse-temurin:21-jre-alpine` (non-root user `tomato`, UID `100`, shell-via-exec-form entrypoint `["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]` so `$JAVA_OPTS` expands and Java runs as PID 1 receiving `SIGTERM` directly, BusyBox `wget` health check against `http://127.0.0.1:${PORT}/actuator/health`). Local image size: `389MB` (`121,219,529` bytes compressed), containing only `/app/app.jar` (`49.3MB`).
+- **Docker Compose (`name: tomato-live`):** Preserves the `tomato_live_pgdata` volume and `tomato-live_default` network (`default` key) regardless of directory rename. Default `docker compose up -d` starts `postgres` + `redis` for host-run dev (Workflow A). `docker compose --profile app up -d --build` adds the containerized `backend` (loopback-bound `127.0.0.1:${PORT}`, `stop_grace_period: 25s`, `SSE_ASYNC_TIMEOUT_MS` passthrough, runtime `$${PORT}` health check) talking to `postgres:5432` and `redis:6379` (Workflow B).
+- **Cloud target (Railway — pending owner provisioning):** Single `backend` service built from the root `Dockerfile`, binding `0.0.0.0:${PORT}` with `shutdown: graceful` (20s timeout), `forward-headers-strategy: framework` (relative `/swagger-ui/index.html` redirect + HSTS under HTTPS reverse proxies), and small-tier Hikari pool defaults (`max=10`, `min-idle=2`). Managed PostgreSQL and Redis stay on the private network only. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Key Design Decisions and Trade-offs
 1. **PostgreSQL `dispatch_jobs` instead of a second message broker (Kafka / Redis Streams):** Marking an order `READY` and enqueueing its dispatch job happen inside one ACID transaction, eliminating dual-write/publish failures while staying simple enough for one deployable and a 20-minute walkthrough.

@@ -1,0 +1,64 @@
+# Version control and private working notes
+.git
+.gitignore
+.gitattributes
+.github
+Tomato-Live-Antigravity.md
+*.private.md
+
+# Environment files, credentials, and keys
+.env
+.env.*
+!.env.example
+*.local.properties
+application-local.*
+application-secret.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.csr
+secrets/
+
+# Build outputs, logs, and generated reports
+target/
+backend/target/
+logs/
+*.log
+tmp/
+*.tmp
+*.bak
+*.swp
+reports/
+load-reports/
+simulator-output/
+*-report.json
+*-report.csv
+*.hprof
+
+# Docs and host-only helper scripts (not needed inside backend build image)
+docs/
+scripts/
+*.md
+
+# IDE / OS metadata
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Future script/frontend local artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/

@@ -1,0 +1,95 @@
+# Tomato Live — Deployment Guide (Railway)
+
+> **Status:** Prepared and **locally container-verified** in Phase 02 (`tomato-live:local`, `389MB`, non-root `tomato`, graceful shutdown, dynamic `PORT=9091`, Flyway persistence across restarts). Cloud provisioning and public HTTPS smoke tests remain **pending** until the owner authenticates and configures the Railway project. Never commit credentials, tokens, or payment secrets to Git.
+
+## Target Architecture
+- **Railway Project:** `tomato-live`
+- **Services:**
+  1. `backend` — Spring Boot API built from the root `Dockerfile`, exposed via a public HTTPS domain
+  2. `postgres` — Managed PostgreSQL 16 (private network only — **do not** expose publicly)
+  3. `redis` — Managed Redis 7 (private network only — **do not** expose publicly)
+- **Public health check:** `GET /actuator/health` (returns `{"status":"UP"}` with no internal details)
+- **Public docs:** `GET /docs` (relative `302` to `/swagger-ui/index.html`; `https://` OpenAPI server URL and HSTS enabled via `forward-headers-strategy: framework`)
+
+## Step-by-Step Setup
+
+### 1. Create the Railway Project
+1. Sign in to [Railway](https://railway.com) and click **New Project** → **Empty Project**.
+2. Name the project `tomato-live`.
+
+### 2. Provision PostgreSQL and Redis (Private Network Only)
+1. Click **+ New** → **Database** → **Add PostgreSQL**.
+2. Click **+ New** → **Database** → **Add Redis**.
+3. Keep public networking **disabled** for both databases. Only internal Railway private hostnames should be used.
+
+### 3. Connect the GitHub Repository (`backend` Service)
+1. Click **+ New** → **GitHub Repo** → select `VIVEK9902/tomato-live` (branch `main`).
+2. Open **Settings** for the `backend` service:
+   - **Root Directory:** `/` (repository root — **required**, because `Dockerfile` copies `backend/...`)
+   - **Builder:** `Dockerfile`
+   - **Dockerfile Path:** `Dockerfile`
+   - **Healthcheck Path:** `/actuator/health`
+   - **Healthcheck Timeout:** `60` seconds
+   - **Restart Policy:** `ON_FAILURE`
+   - **Wait for CI:** Enable **Check Suites / Wait for CI** so Railway deploys from `main` only after the GitHub Actions `CI` workflow succeeds.
+
+### 4. Configure Environment Variables on `backend`
+Set these under **Variables** in the Railway dashboard (using placeholders below — reference Railway's private service variables, never paste secrets into chat or Git):
+
+| Variable | Value / Railway Mapping | Notes |
+|---|---|---|
+| `PORT` | *(injected automatically by Railway)* | Spring binds `0.0.0.0:${PORT}` |
+| `SPRING_PROFILES_ACTIVE` | `default` | Keep consistent unless a `prod` profile is added |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}?sslmode=disable` | **Important:** Use `jdbc:postgresql://...` — Railway's raw `DATABASE_URL` (`postgresql://...`) is **not** a valid JDBC URL. Use `sslmode=require` if TLS is enabled on the target Postgres host. |
+| `POSTGRES_USER` | `${{Postgres.PGUSER}}` | Mapped from private Postgres service |
+| `POSTGRES_PASSWORD` | `${{Postgres.PGPASSWORD}}` | Mapped from private Postgres service |
+| `REDIS_URL` | `${{Redis.REDIS_URL}}` | Private `redis://default:<password>@<host>:6379` (supports `rediss://` for TLS) |
+| `DB_POOL_MAX_SIZE` | `10` | Appropriate for small managed Postgres tiers |
+| `DB_POOL_MIN_IDLE` | `2` | Keeps warm connections low |
+| `EVAL_ENABLED` | `false` | **Keep `false` until Phase 03** (`POST /api/eval/actors` implemented) |
+| `JWT_SECRET` | `<32+ random bytes>` | Required in Phase 03+ |
+| `JWT_ISSUER` | `tomato-live` | JWT issuer claim |
+| `JWT_AUDIENCE` | `tomato-live-api` | JWT audience claim |
+| `PAYMENT_WEBHOOK_SECRET` | `<evaluator secret>` | Set privately in Phase 05+ only |
+| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay skew tolerance |
+| `DISPATCH_SEARCH_RADIUS_KM` | `5.0` | Phase 06+ |
+| `RIDER_OFFLINE_SECONDS` | `60` | Phase 06+ |
+| `OFFER_TTL_SECONDS` | `30` | Phase 07+ |
+| `SSE_ASYNC_TIMEOUT_MS` | `120000` | Phase 09+ |
+| `GEMINI_MODEL` | `<model-id>` | Phase 10+ |
+| `GEMINI_API_KEY` | `<api-key>` | Phase 10+ |
+
+> **Why not `DATABASE_URL` directly?** Spring Boot JDBC requires `jdbc:postgresql://host:port/db` and separate user/password properties. Railway's `DATABASE_URL` uses `postgresql://user:pass@host:port/db`, which causes driver startup failures if assigned directly to `SPRING_DATASOURCE_URL`.
+
+### 5. Generate Public HTTPS Domain
+1. Open `backend` → **Settings** → **Networking** → **Generate Domain**.
+2. Railway exposes an HTTPS URL such as `https://<service>.up.railway.app` mapped to the container's dynamic `PORT`.
+
+### 6. Verify Live Deployment
+After the first green deployment:
+```powershell
+$BASE = "https://<your-railway-domain>"
+curl.exe -s "$BASE/"
+curl.exe -s -w "`nHTTP:%{http_code}`n" "$BASE/actuator/health"
+curl.exe -s -o NUL -w "%{http_code} -> %{redirect_url}`n" "$BASE/docs"
+curl.exe -s "$BASE/v3/api-docs" | ConvertFrom-Json | Select-Object openapi, @{n='title';e={$_.info.title}}
+curl.exe -s -w "`nHTTP:%{http_code}`n" "$BASE/api/orders/123"
+```
+Confirm:
+- `/` returns `200` with `docs_url: "/docs"`
+- `/actuator/health` returns `200` `{"status":"UP"}` (no internal details)
+- `/docs` redirects via `https://` to Swagger UI and loads assets
+- `/v3/api-docs` returns valid OpenAPI JSON
+- `/api/orders/123` returns `401` JSON envelope
+- Restarting `backend` preserves `flyway_schema_history` (`1` row in Phase 01–02)
+
+### 7. Troubleshooting
+- **Build fails with `COPY backend/mvnw: not found`:** Service Root Directory is set to `backend` instead of `/`. Set Root Directory to `/`.
+- **PostgreSQL connection refused or URL error:** Check that `SPRING_DATASOURCE_URL` starts with `jdbc:postgresql://` and uses Railway private variables (`PGHOST`, `PGPORT`, `PGDATABASE`).
+- **Redis auth or TLS failure:** Verify `REDIS_URL` uses `${{Redis.REDIS_URL}}` (including credentials) and `rediss://` if your provider enforces TLS.
+- **Healthcheck timeout:** Confirm the app binds `0.0.0.0:${PORT}` and that both Postgres and Redis services are running inside the same project network.
+- **Swagger redirect uses `http://` instead of `https://`:** Confirm `server.forward-headers-strategy: framework` is active (already configured in `application.yml`).
+
+### 8. Cost, Sleep, and Availability Window Notes
+- Assessment requires the live service to remain accessible through **31 January 2027**.
+- **Trial / Free tier risks:** Free/trial Railway plans may have credit caps, ephemeral disk resets on free plugins, or auto-sleep settings that cause cold-start latency. Disable serverless/sleep on `backend` if available and verify remaining credits/plan expiry cover through **31 January 2027** before final submission.

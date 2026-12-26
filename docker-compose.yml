@@ -1,3 +1,4 @@
+# Explicit project name preserves existing container/volume identity even if the directory is renamed.
 name: tomato-live
 
 services:
@@ -8,7 +9,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
       POSTGRES_USER: ${POSTGRES_USER:-tomato}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tomato_dev_only_change_me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
@@ -33,6 +34,57 @@ services:
       timeout: 5s
       retries: 10
       start_period: 3s
+
+  # Opt-in containerized backend (Workflow B):
+  #   docker compose --profile app up -d --build
+  # Default `docker compose up -d` starts only postgres + redis (Workflow A).
+  backend:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tomato-live:local
+    container_name: tomato-live-backend
+    restart: unless-stopped
+    stop_grace_period: 25s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: ${CONTAINER_PORT:-9090}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tomato_live}
+      POSTGRES_USER: ${POSTGRES_USER:-tomato}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env or environment}
+      REDIS_URL: redis://redis:6379
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-2}
+      EVAL_ENABLED: ${EVAL_ENABLED:-false}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_ISSUER: ${JWT_ISSUER:-tomato-live}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-tomato-live-api}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      PAYMENT_WEBHOOK_TOLERANCE_SECONDS: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:-300}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DISPATCH_SEARCH_RADIUS_KM: ${DISPATCH_SEARCH_RADIUS_KM:-5.0}
+      RIDER_OFFLINE_SECONDS: ${RIDER_OFFLINE_SECONDS:-60}
+      OFFER_TTL_SECONDS: ${OFFER_TTL_SECONDS:-30}
+      SSE_ASYNC_TIMEOUT_MS: ${SSE_ASYNC_TIMEOUT_MS:-120000}
+    ports:
+      - "127.0.0.1:${PORT:-9090}:${CONTAINER_PORT:-9090}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$${PORT:-9090}/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+networks:
+  default:
+    name: tomato-live_default
 
 volumes:
   tomato_live_pgdata:

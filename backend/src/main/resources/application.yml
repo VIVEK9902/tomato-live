@@ -1,5 +1,7 @@
 server:
+  address: 0.0.0.0
   port: ${PORT:9090}
+  shutdown: graceful
   forward-headers-strategy: framework
   error:
     include-stacktrace: never
@@ -9,15 +11,22 @@ server:
 spring:
   application:
     name: tomato-live
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    async:
+      request-timeout: ${SSE_ASYNC_TIMEOUT_MS:120000}
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:5433/tomato_live}
     username: ${POSTGRES_USER:tomato}
-    password: ${POSTGRES_PASSWORD:change_me_local_only}
+    password: ${POSTGRES_PASSWORD:}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
       connection-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 1200000
   flyway:
     enabled: true
     baseline-on-migrate: false
@@ -67,6 +76,10 @@ tomato:
   payments:
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
+  dispatch:
+    search-radius-km: ${DISPATCH_SEARCH_RADIUS_KM:5.0}
+    rider-offline-seconds: ${RIDER_OFFLINE_SECONDS:60}
+    offer-ttl-seconds: ${OFFER_TTL_SECONDS:30}
   ai:
     gemini-model: ${GEMINI_MODEL:}
     gemini-api-key: ${GEMINI_API_KEY:}

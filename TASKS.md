@@ -2,8 +2,8 @@
 
 | Phase | Scope | Mandatory / Optional | Status | Notes |
 |---|---|---|---|---|
-| 01 | Foundation, docs, Postgres/Redis Compose, Flyway, `/docs`, health, public repo | Mandatory | Verified Locally | Postgres/Redis healthy, `clean verify` (2+5) passed, HTTP & restart verified; pushing to GitHub |
-| 02 | Dockerfile, GitHub Actions CI, public hosting smoke test | Mandatory | Pending | — |
+| 01 | Foundation, docs, Postgres/Redis Compose, Flyway, `/docs`, health, public repo | Mandatory | Done | Pushed `5c3cd91`; repo verified public |
+| 02 | Dockerfile, GitHub Actions CI, public hosting smoke test | Mandatory | In Progress | Local Docker, tests, restart & dynamic `PORT` verified; push/CI next; Railway pending |
 | 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Pending | — |
 | 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Pending | — |
 | 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Pending | — |
@@ -27,4 +27,14 @@
 - [x] Run `.\mvnw.cmd -B clean verify` (2 unit + 5 Testcontainers integration tests passed)
 - [x] Boot app locally and verify `/`, `/actuator/health`, `/docs`, `/v3/api-docs`, and anonymous `401`
 - [x] Restart app once to verify repeatable Flyway migration (1 row in `flyway_schema_history` and `service_metadata`)
-- [ ] Review staged diff, commit, push to public GitHub repo, and verify remote SHA + public visibility
+- [x] Review staged diff, commit, push to public GitHub repo, and verify remote SHA + public visibility
+
+## Phase 02 Checklist
+- [x] Create multi-stage `Dockerfile` (Java 21 JDK build -> non-root JRE runtime) and `.dockerignore`
+- [x] Extend `docker-compose.yml` with explicit project name `tomato-live`, shared network, and `app` profile backend service
+- [x] Harden `application.yml` and `.env.example` for cloud deployment (`0.0.0.0`, graceful shutdown, Hikari pool, SSE timeout, no fake password fallback)
+- [x] Create `.github/workflows/ci.yml` (`mvnw clean verify` + Docker build, minimal `contents: read` permissions)
+- [x] Write `docs/DEPLOYMENT.md` for Railway setup and troubleshooting
+- [x] Run local Docker/Compose checks, `mvnw clean verify` (2 unit + 5 ITs), `docker build` (`389MB`, non-root `tomato`), dynamic `PORT=9091` test, HTTP & graceful restart verification
+- [ ] Commit, push to `origin main`, and verify GitHub Actions CI run
+- [ ] Provision Railway services and verify live public HTTPS URL (backlog if account auth is pending)
