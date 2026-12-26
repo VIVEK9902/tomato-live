@@ -1,0 +1,73 @@
+# Private working notes / master prompt
+Tomato-Live-Antigravity.md
+*.private.md
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+*.local.properties
+application-local.yml
+application-local.yaml
+application-local.properties
+application-secret.*
+
+# Keys, certificates, tokens
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.csr
+secrets/
+
+# Maven / Java build artifacts
+target/
+backend/target/
+!.mvn/wrapper/maven-wrapper.jar
+!backend/.mvn/wrapper/maven-wrapper.jar
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+replay_pid*
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+*.tmp
+*.bak
+*.swp
+
+# Generated simulator / load / test reports
+reports/
+load-reports/
+simulator-output/
+*-report.json
+*-report.csv
+*.hprof
+
+# IDE / OS files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.project
+.classpath
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python / Node local artifacts (for future scripts)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/

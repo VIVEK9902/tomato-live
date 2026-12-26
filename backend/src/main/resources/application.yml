@@ -1,0 +1,77 @@
+server:
+  port: ${PORT:9090}
+  forward-headers-strategy: framework
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: tomato-live
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://127.0.0.1:5433/tomato_live}
+    username: ${POSTGRES_USER:tomato}
+    password: ${POSTGRES_PASSWORD:change_me_local_only}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      url: ${REDIS_URL:redis://127.0.0.1:6380}
+      timeout: 2s
+      connect-timeout: 2s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: false
+  health:
+    db:
+      enabled: false
+    redis:
+      enabled: false
+    ping:
+      enabled: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /docs
+    disable-swagger-default-url: true
+    operations-sorter: method
+    tags-sorter: alpha
+
+tomato:
+  eval:
+    enabled: ${EVAL_ENABLED:false}
+  security:
+    jwt-secret: ${JWT_SECRET:}
+    jwt-issuer: ${JWT_ISSUER:tomato-live}
+    jwt-audience: ${JWT_AUDIENCE:tomato-live-api}
+  payments:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
+    tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
+  ai:
+    gemini-model: ${GEMINI_MODEL:}
+    gemini-api-key: ${GEMINI_API_KEY:}
+
+logging:
+  level:
+    root: INFO
+    com.tomato.live: INFO
