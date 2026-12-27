@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phases 01–09 are implemented and locally verified (CI green through Phase 08, [run 52079972769](https://github.com/VIVEK9902/tomato-live/actions/runs/52079972769)). AI support (Phase 10), full 100-rider/300-order simulator (Phase 11), and cloud provisioning remain planned/pending.
+> **Status:** Phases 01–10 are implemented and locally verified (CI green through Phase 09, [run 52087848144](https://github.com/VIVEK9902/tomato-live/actions/runs/52087848144)). Full 100-rider/300-order load simulator (Phase 11) and cloud provisioning remain pending.
 
 ## System Overview
 
@@ -130,7 +130,28 @@ flowchart LR
     SSE --> CUST["Owning Customer"]
 ```
 
-## Target Data Model Outline (Phase 10)
+## Implemented in Phase 10 (Groq AI Support, Native Function Calling & Delay Classification)
+- **Support module (`com.tomato.live.support`):** Uses Spring Boot `RestClient` (`JdkClientHttpRequestFactory`, no redirects, bounded `3s`/`10s` timeouts) against Groq's OpenAI-compatible Chat Completions endpoint (`openai/gpt-oss-20b`, `tool_choice: "required"`, `reasoning_effort: "low"`, `max_completion_tokens: 512`, `stream: false`). No LangChain4j, Spring AI, vector DB, or separate Python service.
+- **Request-scoped authorization & anti-hallucination:** `POST /api/support/ask` validates `CUSTOMER` role, UUID format, question length (`<=500`), and order ownership strictly **before** spending rate-limit or AI quota. All three registered tools (`get_order_status`, `get_delivery_eta`, `classify_delay`) are **read-only and no-argument**, bound server-side to the authorized order context. `SupportToolExecutor` rejects unknown tool names, unexpected argument keys, malformed JSON, and any mismatched `order_id`. After Groq returns a tool choice (no DB locks held during HTTP), `OrderSupportSnapshotService` re-reads fresh authoritative PostgreSQL + Redis state and `GroundedAnswerService` renders deterministic factual prose — unconstrained model text is never trusted for status, ETA, delay cause, or mutation claims.
+- **Quota protection, rate limits & fallback (`AiQuotaAndRateLimiter`):** Atomic Redis Lua fixed-window counters (`rate_limit_window.lua`) enforce `SUPPORT_REQUESTS_PER_MINUTE` (`429 RATE_LIMITED` + `Retry-After` per customer), `AI_PROVIDER_MAX_REQUESTS_PER_MINUTE` (`8`), and `AI_PROVIDER_DAILY_BUDGET` (`80`, resets `00:00 UTC`). An in-memory circuit breaker respects HTTP `429 Retry-After` and opens for `30s` after `3` consecutive failures. Any disabled flag, missing key, quota exhaustion, HTTP `429`/`401`/`403`/`5xx`, timeout, missing tool call, or invalid tool response degrades cleanly to `mode: "FALLBACK"` using the exact same authorized backend services.
+- **Deterministic delay classification (`DelayClassificationService` & `GET /api/admin/delays`):** Classifies orders using real PostgreSQL timestamps, `dispatch_jobs.last_error_code` (`NO_ELIGIBLE_RIDER`, `ROUND_EXHAUSTED`, `LOCATION_STORE_UNAVAILABLE`), expired/pending `rider_offers`, `rider_assignments.assigned_at`, and Redis rider freshness (distinguishing Redis outage `UNKNOWN` from stale rider `RIDER_OFFLINE`, and ignoring historical expired offers once assigned). `GET /api/admin/delays` (`ADMIN` only) runs **1** bounded SQL query (`LIMIT 500`) + **1** pipelined Redis `getLatestRiderLocations` call with **zero AI calls**, reporting full bounded-window `summary` / `by_reason` counts plus `summary_truncated`. SLA thresholds (`300s/180s/1200s/120s/600s/1800s`) are configurable application assumptions.
+
+```mermaid
+flowchart LR
+    C["Owning Customer"] --> AUTH["POST /api/support/ask\n(JWT + Ownership + Rate Limit)"]
+    AUTH --> GROQ["Groq API\n(openai/gpt-oss-20b, tool_choice=required)"]
+    GROQ -->|"validated tool name"| REG["SupportToolRegistry\n& SupportToolExecutor\n(read-only, no-arg allowlist)"]
+    AUTH -. "disabled / 429 / timeout /\ninvalid tool / budget" .-> FB["Deterministic Fallback\n(mode=FALLBACK)"]
+    FB --> REG
+    REG --> ORD["OrderRepository\n+ DelayEvidence SQL"]
+    REG --> TRK["RiderLocationService\n+ EtaService"]
+    ORD --> DLY["DelayClassificationService"]
+    TRK --> DLY
+    DLY --> ANS["GroundedAnswerService\n(mode=AI or FALLBACK)"]
+    ANS --> C
+```
+
+## Target Data Model Outline (Implemented Through V5)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.

@@ -29,7 +29,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -212,6 +214,55 @@ public class RedisRiderLocationStore implements RiderLocationStore {
             ));
         } catch (DataAccessException ex) {
             log.warn("Redis getLatestRiderLocation failed: {}", ex.getClass().getSimpleName());
+            throw unavailable();
+        }
+    }
+
+    @Override
+    public Map<UUID, RiderLocationSnapshot> getLatestRiderLocations(Collection<UUID> riderIds) {
+        if (riderIds == null || riderIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> uniqueIds = riderIds.stream().distinct().toList();
+        try {
+            Long nowMs = currentRedisTimeMs();
+            byte[] lastSeenKeyBytes = LAST_SEEN_KEY.getBytes(StandardCharsets.UTF_8);
+            byte[] latField = "lat".getBytes(StandardCharsets.UTF_8);
+            byte[] lngField = "lng".getBytes(StandardCharsets.UTF_8);
+            byte[] tsField = "updated_at_ms".getBytes(StandardCharsets.UTF_8);
+
+            List<Object> pipe = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+                for (UUID riderId : uniqueIds) {
+                    byte[] snapBytes = snapshotKey(riderId).getBytes(StandardCharsets.UTF_8);
+                    byte[] riderBytes = riderId.toString().getBytes(StandardCharsets.UTF_8);
+                    connection.hashCommands().hMGet(snapBytes, latField, lngField, tsField);
+                    connection.zSetCommands().zScore(lastSeenKeyBytes, riderBytes);
+                }
+                return null;
+            });
+
+            long thresholdMs = properties.offlineThresholdMillis();
+            Map<UUID, RiderLocationSnapshot> result = new HashMap<>();
+            for (int i = 0; i < uniqueIds.size() && (i * 2 + 1) < pipe.size(); i++) {
+                @SuppressWarnings("unchecked")
+                List<String> hashValues = (List<String>) pipe.get(i * 2);
+                Double score = (Double) pipe.get(i * 2 + 1);
+                if (hashValues == null || hashValues.size() < 3
+                        || hashValues.get(0) == null || hashValues.get(1) == null || score == null) {
+                    continue;
+                }
+                double lat = Double.parseDouble(hashValues.get(0));
+                double lng = Double.parseDouble(hashValues.get(1));
+                long lastSeenMs = score.longValue();
+                boolean online = (nowMs - lastSeenMs) < thresholdMs;
+                UUID riderId = uniqueIds.get(i);
+                result.put(riderId, new RiderLocationSnapshot(
+                        riderId, lat, lng, Instant.ofEpochMilli(lastSeenMs), online
+                ));
+            }
+            return result;
+        } catch (DataAccessException ex) {
+            log.warn("Redis batched getLatestRiderLocations failed: {}", ex.getClass().getSimpleName());
             throw unavailable();
         }
     }

@@ -10,8 +10,8 @@
 | 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Done (Local + CI) | Pushed `a73383f` + fix `4fb25e3`; CI passed ([run 52065162729](https://github.com/VIVEK9902/tomato-live/actions/runs/52065162729), 0 warnings) |
 | 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Done (Local + CI) | Pushed `f8e793f`; CI passed ([run 52078605784](https://github.com/VIVEK9902/tomato-live/actions/runs/52078605784)) |
 | 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Done (Local + CI) | Pushed `2a8fe52`; CI passed ([run 52079972769](https://github.com/VIVEK9902/tomato-live/actions/runs/52079972769), 0 warnings) |
-| 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Done (Local) | `32` unit + `51` ITs, 20-step E2E, `24/24` streams past `120s`, `0` errors; push/CI next |
-| 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report | Mandatory | Pending | — |
+| 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Done (Local + CI) | Pushed `aa2a7a4`; CI passed ([run 52087848144](https://github.com/VIVEK9902/tomato-live/actions/runs/52087848144)) |
+| 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report | Mandatory | Done (Local) | `41` unit + `55` ITs (`96/96`), 3 live Groq `openai/gpt-oss-20b` smoke calls + `FALLBACK` verified; push/CI next |
 | 11 | Race tests, simulator (200/300 order profiles), contract regression | Mandatory | Pending | — |
 | 12 | Atomic Redis rate limiting + optional minimal demo UI | Optional | Pending | Skip if time is tight |
 | 13 | Public verification, full docs, secret scan, 20-min walkthrough prep | Mandatory | Pending | — |
@@ -101,4 +101,13 @@
 - [x] Add `EtaServiceTest` (5), `TrackingSubscriptionRegistryTest` (5), and real embedded-HTTP `TrackingSseIT` (10)
 - [x] Run `.\mvnw.cmd -B clean verify` (`32` unit + `51` Testcontainers ITs = `83/83` passed)
 - [x] Rebuild Docker image (`tomato-live:local`), verify OpenAPI (`GET /api/orders/{id}/track`, `bearerAuth`, `text/event-stream`), run 20-step E2E SSE demo (`ETA 822→646→540→270→0`, reconnect hides live location), and run `126.0s` sustained workload (`24/24` streams alive past `120s`, `12` cap-2 riders all carrying 2 orders, `600` events, `192` heartbeats, `avg=26.0ms`/`p95=37.9ms`, `0` Tomcat/HTTP/cap/auth errors)
+- [x] Commit, push to `origin main` (`aa2a7a4`), and verify GitHub Actions CI run ([52087848144](https://github.com/VIVEK9902/tomato-live/actions/runs/52087848144), `success`)
+
+## Phase 10 Checklist
+- [x] Implement `com.tomato.live.support.*` (`AiProperties`, `DelaySlaProperties`, `SupportConfig`, `OrderDelayEvidenceRepository`, `DelayClassificationService`, `OrderSupportSnapshotService`, `SupportToolRegistry`, `SupportToolExecutor`, `GroundedAnswerService`, `GroqClient`, `AiQuotaAndRateLimiter`, `SupportService`, `AdminDelayService`, `SupportController`, `AdminDelayController`)
+- [x] Add `rate_limit_window.lua` and batched `RedisRiderLocationStore.getLatestRiderLocations` (1 pipeline round trip)
+- [x] Wire `AI_*`, `GROQ_API_KEY`, and delay SLA env vars across `application.yml`, `docker-compose.yml`, and `.env.example` (defaults disabled in CI/Compose)
+- [x] Add `DelayClassificationServiceTest` (6), `SupportToolAndGroundingTest` (3), and `SupportAndDelayIT` (4, local Groq stub — zero real quota consumed)
+- [x] Run `docker compose config --quiet` and `.\mvnw.cmd -B clean verify` (`41` unit + `55` ITs = `96/96` passed)
+- [x] Rebuild Docker (`390MB`, no `.env` in image), verify OpenAPI, run 3 bounded live Groq `openai/gpt-oss-20b` smoke calls (`get_order_status`, `get_delivery_eta`, `classify_delay`), and verify `AI_ENABLED=false` `FALLBACK` mode (`67.0ms`) + `404` ownership guard
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

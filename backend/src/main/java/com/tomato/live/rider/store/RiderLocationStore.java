@@ -21,6 +21,8 @@ public interface RiderLocationStore {
 
     Optional<RiderLocationSnapshot> getLatestRiderLocation(UUID riderId);
 
+    java.util.Map<UUID, RiderLocationSnapshot> getLatestRiderLocations(Collection<UUID> riderIds);
+
     List<NearbyRider> findNearbyOnlineRiders(double lat, double lng, double radiusKm, int limit);
 
     int cleanupStaleRiders(int batchSize);

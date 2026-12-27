@@ -102,8 +102,29 @@ tomato:
     snapshot-ttl-seconds: ${RIDER_SNAPSHOT_TTL_SECONDS:180}
     cleanup-enabled: ${RIDER_CLEANUP_ENABLED:true}
   ai:
-    gemini-model: ${GEMINI_MODEL:}
-    gemini-api-key: ${GEMINI_API_KEY:}
+    enabled: ${AI_ENABLED:false}
+    provider: ${AI_PROVIDER:groq}
+    base-url: ${AI_BASE_URL:https://api.groq.com/openai/v1}
+    model: ${AI_MODEL:openai/gpt-oss-20b}
+    api-key: ${GROQ_API_KEY:}
+    connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${AI_READ_TIMEOUT_MS:10000}
+    max-completion-tokens: ${AI_MAX_COMPLETION_TOKENS:512}
+    max-provider-calls-per-question: ${AI_MAX_PROVIDER_CALLS_PER_QUESTION:2}
+    fallback-enabled: ${AI_FALLBACK_ENABLED:true}
+    max-requests-per-minute: ${AI_PROVIDER_MAX_REQUESTS_PER_MINUTE:8}
+    daily-budget: ${AI_PROVIDER_DAILY_BUDGET:80}
+    support-requests-per-minute: ${SUPPORT_REQUESTS_PER_MINUTE:10}
+    circuit-breaker-failure-threshold: ${AI_CIRCUIT_FAILURE_THRESHOLD:3}
+    circuit-breaker-cooldown-seconds: ${AI_CIRCUIT_COOLDOWN_SECONDS:30}
+  delay:
+    payment-wait-threshold-seconds: ${PAYMENT_WAIT_THRESHOLD_SECONDS:300}
+    restaurant-acceptance-threshold-seconds: ${RESTAURANT_ACCEPTANCE_THRESHOLD_SECONDS:180}
+    preparation-threshold-seconds: ${PREPARATION_THRESHOLD_SECONDS:1200}
+    dispatch-delay-threshold-seconds: ${DISPATCH_DELAY_THRESHOLD_SECONDS:120}
+    pickup-delay-threshold-seconds: ${PICKUP_DELAY_THRESHOLD_SECONDS:600}
+    in-transit-delay-threshold-seconds: ${IN_TRANSIT_DELAY_THRESHOLD_SECONDS:1800}
+    admin-max-scan-limit: ${DELAY_ADMIN_MAX_SCAN_LIMIT:500}
   tracking:
     sse-timeout-ms: ${SSE_ASYNC_TIMEOUT_MS:1800000}
     heartbeat-interval-ms: ${SSE_HEARTBEAT_INTERVAL_MS:15000}

@@ -68,8 +68,15 @@ Set these under **Variables** in the Railway dashboard (using placeholders below
 | `SSE_MAX_SUBSCRIBERS_TOTAL` / `SSE_MAX_SUBSCRIBERS_PER_ORDER` | `1000` / `10` | Bounded registry limits (`503` / `429` when exceeded) |
 | `SSE_DELIVERY_THREADS` / `SSE_DELIVERY_QUEUE_CAPACITY` | `4` / `256` | Bounded outbound SSE delivery executor |
 | `ETA_AVERAGE_SPEED_KMPH` / `ETA_ROAD_DISTANCE_FACTOR` / `ETA_PICKUP_HANDLING_SECONDS` | `25.0` / `1.25` / `90` | Shared Haversine ETA model parameters |
-| `GEMINI_MODEL` | `<model-id>` | Phase 10+ |
-| `GEMINI_API_KEY` | `<api-key>` | Phase 10+ |
+| `AI_ENABLED` / `AI_PROVIDER` / `AI_MODEL` | `true` *(eval)* / `groq` / `openai/gpt-oss-20b` | Set `AI_ENABLED=false` in CI/non-AI envs; `FALLBACK` always stays operational |
+| `AI_BASE_URL` | `https://api.groq.com/openai/v1` | OpenAI-compatible Groq Chat Completions base URL |
+| `GROQ_API_KEY` | `<private Groq API key>` | Set privately in Railway Variables only — never commit, log, or pass as Docker build arg |
+| `AI_CONNECT_TIMEOUT_MS` / `AI_READ_TIMEOUT_MS` / `AI_MAX_COMPLETION_TOKENS` | `3000` / `10000` / `512` | Bounded provider timeouts and completion token cap |
+| `AI_MAX_PROVIDER_CALLS_PER_QUESTION` / `AI_FALLBACK_ENABLED` | `2` / `true` | Provider call ceiling and deterministic fallback toggle |
+| `AI_PROVIDER_MAX_REQUESTS_PER_MINUTE` / `AI_PROVIDER_DAILY_BUDGET` / `SUPPORT_REQUESTS_PER_MINUTE` | `8` / `80` / `10` | Redis fixed-window quota guards (app-local estimate; daily resets `00:00 UTC`) |
+| `PAYMENT_WAIT_THRESHOLD_SECONDS` / `RESTAURANT_ACCEPTANCE_THRESHOLD_SECONDS` / `PREPARATION_THRESHOLD_SECONDS` | `300` / `180` / `1200` | Configurable delay SLA assumptions (s) |
+| `DISPATCH_DELAY_THRESHOLD_SECONDS` / `PICKUP_DELAY_THRESHOLD_SECONDS` / `IN_TRANSIT_DELAY_THRESHOLD_SECONDS` | `120` / `600` / `1800` | Configurable delay SLA assumptions (s) |
+| `DELAY_ADMIN_MAX_SCAN_LIMIT` | `500` | Bounded active-order scan ceiling for `GET /api/admin/delays` |
 
 > **Why not `DATABASE_URL` directly?** Spring Boot JDBC requires `jdbc:postgresql://host:port/db` and separate user/password properties. Railway's `DATABASE_URL` uses `postgresql://user:pass@host:port/db`, which causes driver startup failures if assigned directly to `SPRING_DATASOURCE_URL`.
 
@@ -104,6 +111,7 @@ Confirm:
   ```powershell
   curl.exe -N -H "Authorization: Bearer $env:CUSTOMER_JWT" -H "Accept: text/event-stream" "$BASE/api/orders/<ORDER_UUID>/track"
   ```
+- **Groq AI support (`POST /api/support/ask`, Phase 10):** Configure `AI_ENABLED=true` and `GROQ_API_KEY` strictly in Railway Variables (never in Dockerfile `ARG` or Git). Application-level Redis budgets (`AI_PROVIDER_MAX_REQUESTS_PER_MINUTE`, `AI_PROVIDER_DAILY_BUDGET`) protect this app's allowance only and do not measure unrelated account usage; `mode: "FALLBACK"` activates automatically on missing key, `429`, timeout, outage, or invalid tool response.
 - **Swagger redirect uses `http://` instead of `https://`:** Confirm `server.forward-headers-strategy: framework` is active (already configured in `application.yml`).
 
 ### 8. Cost, Sleep, and Availability Window Notes

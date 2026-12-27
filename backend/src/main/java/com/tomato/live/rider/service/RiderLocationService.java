@@ -45,6 +45,10 @@ public class RiderLocationService {
         return locationStore.getLatestRiderLocation(riderId);
     }
 
+    public java.util.Map<UUID, RiderLocationSnapshot> getLatestRiderLocations(java.util.Collection<UUID> riderIds) {
+        return locationStore.getLatestRiderLocations(riderIds);
+    }
+
     public List<NearbyRider> findNearbyOnlineRiders(double lat, double lng, double radiusKm, int limit) {
         return locationStore.findNearbyOnlineRiders(lat, lng, radiusKm, limit);
     }
