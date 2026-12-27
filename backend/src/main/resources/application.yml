@@ -83,9 +83,17 @@ tomato:
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
   dispatch:
+    enabled: ${DISPATCH_ENABLED:true}
+    poll-interval-ms: ${DISPATCH_POLL_INTERVAL_MS:250}
+    batch-size: ${DISPATCH_BATCH_SIZE:10}
+    worker-threads: ${DISPATCH_WORKER_THREADS:4}
+    lease-seconds: ${DISPATCH_LEASE_SECONDS:10}
     search-radius-km: ${DISPATCH_SEARCH_RADIUS_KM:5.0}
     rider-offline-seconds: ${RIDER_OFFLINE_SECONDS:60}
     offer-ttl-seconds: ${OFFER_TTL_SECONDS:30}
+    no-rider-backoff-min-ms: ${DISPATCH_BACKOFF_MIN_MS:1000}
+    no-rider-backoff-max-ms: ${DISPATCH_BACKOFF_MAX_MS:15000}
+    round-cooldown-ms: ${DISPATCH_ROUND_COOLDOWN_MS:5000}
   rider:
     offline-threshold-seconds: ${RIDER_OFFLINE_SECONDS:60}
     cleanup-interval-ms: ${RIDER_CLEANUP_INTERVAL_MS:10000}

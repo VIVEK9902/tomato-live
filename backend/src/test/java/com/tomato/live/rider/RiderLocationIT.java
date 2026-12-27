@@ -57,7 +57,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "tomato.eval.enabled=true",
-        "tomato.rider.cleanup-enabled=false"
+        "tomato.rider.cleanup-enabled=false",
+        "tomato.dispatch.enabled=false"
 })
 @AutoConfigureMockMvc
 @Import(RiderLocationIT.EventCaptureConfig.class)

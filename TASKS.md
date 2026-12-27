@@ -7,8 +7,8 @@
 | 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Done (Local + CI) | Pushed `118212f`; CI passed ([run 51987706532](https://github.com/VIVEK9902/tomato-live/actions/runs/51987706532)) |
 | 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Done (Local) | Pushed `1deda9a`; CI [52061145195](https://github.com/VIVEK9902/tomato-live/actions/runs/52061145195) failed on test cleanup FK ordering — fixed in Phase 05 |
 | 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Done (Local + CI) | Pushed `947afb1`; CI passed ([run 52062642690](https://github.com/VIVEK9902/tomato-live/actions/runs/52062642690), 0 warnings) |
-| 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Done (Local) | Lua scripts, `POST /api/riders/{id}/location`, eval seeding, 22 unit + 27 ITs, 600-ping workload; push/CI next |
-| 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Pending | — |
+| 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Done (Local + CI) | Pushed `a73383f` + fix `4fb25e3`; CI passed ([run 52065162729](https://github.com/VIVEK9902/tomato-live/actions/runs/52065162729), 0 warnings) |
+| 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Done (Local) | `V5`, `FOR UPDATE SKIP LOCKED`, `GET /api/riders/{id}/offers`, 22 unit + 33 ITs passed; push next |
 | 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Pending | — |
 | 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Pending | — |
 | 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report | Mandatory | Pending | — |
@@ -75,4 +75,12 @@
 - [x] Add `GeoValidationTest` and `RiderLocationIT` (auth, lng/lat order, adaptive search past 30 stale riders, 60s boundary, cleanup race, 100-rider seeding, real connection-refused `503`, recovery)
 - [x] Run `.\mvnw.cmd -B clean verify` (`22` unit + `27` Testcontainers ITs passed)
 - [x] Rebuild Docker, verify HTTP/OpenAPI, run 100-rider / 600-ping / 30s workload (`600/600` OK, `p50=59.04ms`, `p95=110.50ms`, `geo_cardinality=100`), verify live sweep & recovery
+- [x] Commit, push to `origin main` (`a73383f` + `4fb25e3`), and verify GitHub Actions CI run ([52065162729](https://github.com/VIVEK9902/tomato-live/actions/runs/52065162729), `success`, 0 warnings)
+
+## Phase 07 Checklist
+- [x] Add forward-only `V5__create_dispatch_jobs_offers_assignments.sql` with partial unique indexes and composite assignment FK
+- [x] Implement `com.tomato.live.dispatch.*` (`DispatchProperties`, `DispatchConfig`, `DispatchJobRepository`, `OfferRepository`, `AssignmentRepository`, `DispatchService`, `DispatchWorker`, `OfferService`, `RiderOfferController`)
+- [x] Wire transactional `READY` enqueue and `CANCELLED` job/offer cleanup in `OrderService`
+- [x] Add `DispatchIT` covering durable enqueue, rollback, worker paused, nearest/offline/disabled/full/far/expansion filtering, cap 1, expiry, next rider, rounds, cancellation, lease recovery, and 8-worker race
+- [x] Run `.\mvnw.cmd -B clean verify` (`22` unit + `33` Testcontainers ITs passed)
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

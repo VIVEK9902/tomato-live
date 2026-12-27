@@ -47,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "tomato.eval.enabled=true",
+        "tomato.dispatch.enabled=false",
         "spring.datasource.hikari.connection-timeout=15000"
 })
 @AutoConfigureMockMvc

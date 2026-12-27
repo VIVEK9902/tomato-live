@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = {"tomato.eval.enabled=true"})
+@SpringBootTest(properties = {"tomato.eval.enabled=true", "tomato.dispatch.enabled=false"})
 @AutoConfigureMockMvc
 @Import(EvalAndAuthIT.TestAdminProbeConfig.class)
 class EvalAndAuthIT {

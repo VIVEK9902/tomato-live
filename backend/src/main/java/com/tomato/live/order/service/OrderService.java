@@ -9,6 +9,9 @@ import com.tomato.live.auth.model.AuthenticatedActor;
 import com.tomato.live.common.crypto.Hashing;
 import com.tomato.live.common.error.ApiException;
 import com.tomato.live.common.validation.GeoValidation;
+import com.tomato.live.dispatch.repository.AssignmentRepository;
+import com.tomato.live.dispatch.repository.DispatchJobRepository;
+import com.tomato.live.dispatch.repository.OfferRepository;
 import com.tomato.live.order.dto.CreateOrderRequest;
 import com.tomato.live.order.dto.OrderPageResponse;
 import com.tomato.live.order.dto.OrderResponse;
@@ -36,6 +39,9 @@ public class OrderService {
     private final ActorRepository actorRepository;
     private final OrderStateMachine orderStateMachine;
     private final OrderAuthorizationService orderAuthorizationService;
+    private final DispatchJobRepository dispatchJobRepository;
+    private final OfferRepository offerRepository;
+    private final AssignmentRepository assignmentRepository;
     private final ObjectMapper objectMapper;
 
     public OrderService(
@@ -43,12 +49,18 @@ public class OrderService {
             ActorRepository actorRepository,
             OrderStateMachine orderStateMachine,
             OrderAuthorizationService orderAuthorizationService,
+            DispatchJobRepository dispatchJobRepository,
+            OfferRepository offerRepository,
+            AssignmentRepository assignmentRepository,
             ObjectMapper objectMapper
     ) {
         this.orderRepository = orderRepository;
         this.actorRepository = actorRepository;
         this.orderStateMachine = orderStateMachine;
         this.orderAuthorizationService = orderAuthorizationService;
+        this.dispatchJobRepository = dispatchJobRepository;
+        this.offerRepository = offerRepository;
+        this.assignmentRepository = assignmentRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -148,11 +160,37 @@ public class OrderService {
                         "Unsupported order status: " + request.status()
                 ));
 
-        // Canonical lock order starts with the order row.
+        // Strict global lock order: order -> dispatch_job -> rider -> offer -> assignment
         Order locked = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found"));
 
         orderStateMachine.validateTransition(locked, targetStatus, actor);
+
+        if (targetStatus == OrderStatus.READY) {
+            // Enqueue durable dispatch job inside the SAME transaction as ACCEPTED -> READY.
+            // Never calls Redis or rider matching inside the HTTP request.
+            Order updated = orderRepository.updateStatus(locked.id(), targetStatus, null);
+            orderRepository.insertStatusHistory(
+                    updated.id(),
+                    locked.status(),
+                    targetStatus,
+                    actor.id(),
+                    "Status changed to " + targetStatus,
+                    updated.version()
+            );
+            dispatchJobRepository.enqueueForOrder(updated.id());
+            return OrderResponse.from(updated);
+        }
+
+        if (targetStatus == OrderStatus.CANCELLED) {
+            dispatchJobRepository.findByOrderIdForUpdate(locked.id());
+            if (locked.assignedRiderId() != null) {
+                offerRepository.lockRiderCapacity(locked.assignedRiderId());
+            }
+            offerRepository.cancelPendingOffersForOrder(locked.id());
+            dispatchJobRepository.cancelJob(locked.id());
+            assignmentRepository.releaseActiveAssignment(locked.id(), "CANCELLED");
+        }
 
         String reason = (request.reason() == null || request.reason().isBlank())
                 ? null
@@ -172,10 +210,6 @@ public class OrderService {
                 updated.version()
         );
 
-        // Phase 07 extension point: when targetStatus == OrderStatus.READY, enqueue durable
-        // dispatch_jobs row inside THIS SAME transaction (no dispatch logic in MVC handlers).
-        // Phase 08 extension point: when targetStatus is DELIVERED or CANCELLED (if assigned),
-        // release active assignment and revoke pending dispatch_jobs/offers inside this transaction.
         return OrderResponse.from(updated);
     }
 

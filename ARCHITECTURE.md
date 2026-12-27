@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phases 01–06 are implemented and locally verified (CI green through Phase 05). Dispatch worker (Phases 07–08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
+> **Status:** Phases 01–07 are implemented and locally verified (CI green through Phase 06). Atomic offer acceptance (Phase 08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
 
 ## System Overview
 
@@ -95,7 +95,14 @@ flowchart LR
     SWEEP["RiderPresenceCleanup (10s batch)"] --> CLUA["cleanup_stale_rider.lua (re-check TIME)"]
 ```
 
-## Target Data Model Outline (Phases 07–08)
+## Implemented in Phase 07 (Durable Dispatch Queue & Timed Offers)
+- **Flyway `V5__create_dispatch_jobs_offers_assignments.sql`:** Adds `dispatch_jobs` (one durable row per order, due/expired-lease partial indexes), `rider_offers` (`uq_pending_offer_per_order`, `uq_accepted_offer_per_order`, round attempt history, composite `UNIQUE (id, order_id, rider_id)`), and `rider_assignments` (composite FK referencing `(offer_id, order_id, rider_id)`, partial index on `released_at IS NULL`). Backfills any pre-existing `READY` unassigned orders safely.
+- **Transactional enqueue (`OrderService.updateStatus`):** `ACCEPTED → READY` inserts `dispatch_jobs` inside the same database transaction (`ON CONFLICT DO NOTHING`) — zero Redis/matching work in the MVC handler. Permitted cancellations lock `order → dispatch_job → rider → offer`, cancel pending offers/jobs, and prepare active assignment release.
+- **Worker & lease lifecycle (`DispatchWorker` + `DispatchService`):** Polls every `250ms` using `FOR UPDATE SKIP LOCKED` to claim due/expired-lease rows with a unique `claim_token` and `lease_until = clock_timestamp() + 10s`, committing immediately before Redis GEO lookup. External lookup expands candidate pages adaptively (`32 → 64 → ... → 1000`), batching SQL availability checks (zero N+1). Per-candidate reservation locks `order → dispatch_job → rider_profile → offer`, recomputes canonical load (`active assignments + unexpired PENDING offers < capacity`) under the rider row lock, creates a `30s` `PENDING` offer stamped with PostgreSQL `clock_timestamp()`, and parks the job in `WAITING_OFFER`. Every state write is conditional on `claim_token` and `lease_until > clock_timestamp()`.
+- **Expiry & rounds:** Expired offers are filtered immediately at query time on `GET /api/riders/{id}/offers` (exact `{offers:[{offer_id,order_id}]}`) and transitioned to `EXPIRED` by the worker before selecting the next nearest candidate in the same `dispatch_round`. Exhausting all eligible riders advances `dispatch_round` after `DISPATCH_ROUND_COOLDOWN_MS`.
+- **Redis vs PostgreSQL consistency:** Redis holds ephemeral location/presence; PostgreSQL is authoritative for orders, jobs, offers, and capacity. A tiny window exists between the Redis freshness recheck and DB commit (mitigated by rechecking freshness right before lock acquisition and again on acceptance in Phase 08).
+
+## Target Data Model Outline (Phases 08–09)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.
