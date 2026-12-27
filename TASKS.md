@@ -8,8 +8,8 @@
 | 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Done (Local) | Pushed `1deda9a`; CI [52061145195](https://github.com/VIVEK9902/tomato-live/actions/runs/52061145195) failed on test cleanup FK ordering — fixed in Phase 05 |
 | 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Done (Local + CI) | Pushed `947afb1`; CI passed ([run 52062642690](https://github.com/VIVEK9902/tomato-live/actions/runs/52062642690), 0 warnings) |
 | 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Done (Local + CI) | Pushed `a73383f` + fix `4fb25e3`; CI passed ([run 52065162729](https://github.com/VIVEK9902/tomato-live/actions/runs/52065162729), 0 warnings) |
-| 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Done (Local) | `V5`, `FOR UPDATE SKIP LOCKED`, `GET /api/riders/{id}/offers`, 22 unit + 33 ITs passed; push next |
-| 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Pending | — |
+| 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Done (Local + CI) | Pushed `f8e793f`; CI passed ([run 52078605784](https://github.com/VIVEK9902/tomato-live/actions/runs/52078605784)) |
+| 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Done (Local) | 12 races, 22 unit + 41 ITs, 18-step E2E, real 30s timeout, 60-order workload; push/CI next |
 | 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Pending | — |
 | 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report | Mandatory | Pending | — |
 | 11 | Race tests, simulator (200/300 order profiles), contract regression | Mandatory | Pending | — |
@@ -83,4 +83,13 @@
 - [x] Wire transactional `READY` enqueue and `CANCELLED` job/offer cleanup in `OrderService`
 - [x] Add `DispatchIT` covering durable enqueue, rollback, worker paused, nearest/offline/disabled/full/far/expansion filtering, cap 1, expiry, next rider, rounds, cancellation, lease recovery, and 8-worker race
 - [x] Run `.\mvnw.cmd -B clean verify` (`22` unit + `33` Testcontainers ITs passed)
+- [x] Commit, push to `origin main` (`f8e793f`), and verify GitHub Actions CI run ([52078605784](https://github.com/VIVEK9902/tomato-live/actions/runs/52078605784), `success`)
+
+## Phase 08 Checklist
+- [x] Implement `OfferAcceptanceService` (`TransactionTemplate` + `clock_timestamp()` + reservation conversion + post-commit `OrderAssignedEvent`)
+- [x] Expose `POST /api/riders/{id}/offers/{offerId}/accept` with OpenAPI docs
+- [x] Integrate active-assignment check on `PICKED_UP`, single-release on `DELIVERED`/`CANCELLED`, and `afterCommit` `OrderStatusChangedEvent`
+- [x] Add `DispatchConcurrencyIT` (all 12 critical concurrency race scenarios) and update `OrderIT` to use real offer/assignment fixtures
+- [x] Run `.\mvnw.cmd -B clean verify` (`22` unit + `41` Testcontainers ITs passed)
+- [x] Rebuild Docker, verify 18-step E2E + restart, real 30s timeout (`30.52s` re-offer, `409 OFFER_EXPIRED`), and 20-rider/60-order workload (`60/60`, `0` duplicates, `0` cap violations)
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

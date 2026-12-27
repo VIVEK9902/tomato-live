@@ -9,6 +9,7 @@ import com.tomato.live.auth.model.AuthenticatedActor;
 import com.tomato.live.common.crypto.Hashing;
 import com.tomato.live.common.error.ApiException;
 import com.tomato.live.common.validation.GeoValidation;
+import com.tomato.live.dispatch.event.OrderStatusChangedEvent;
 import com.tomato.live.dispatch.repository.AssignmentRepository;
 import com.tomato.live.dispatch.repository.DispatchJobRepository;
 import com.tomato.live.dispatch.repository.OfferRepository;
@@ -20,9 +21,12 @@ import com.tomato.live.order.model.Order;
 import com.tomato.live.order.model.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
 import com.tomato.live.order.repository.OrderRepository.IdempotencyRecord;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -42,6 +46,7 @@ public class OrderService {
     private final DispatchJobRepository dispatchJobRepository;
     private final OfferRepository offerRepository;
     private final AssignmentRepository assignmentRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
 
     public OrderService(
@@ -52,6 +57,7 @@ public class OrderService {
             DispatchJobRepository dispatchJobRepository,
             OfferRepository offerRepository,
             AssignmentRepository assignmentRepository,
+            ApplicationEventPublisher eventPublisher,
             ObjectMapper objectMapper
     ) {
         this.orderRepository = orderRepository;
@@ -61,6 +67,7 @@ public class OrderService {
         this.dispatchJobRepository = dispatchJobRepository;
         this.offerRepository = offerRepository;
         this.assignmentRepository = assignmentRepository;
+        this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
     }
 
@@ -179,7 +186,25 @@ public class OrderService {
                     updated.version()
             );
             dispatchJobRepository.enqueueForOrder(updated.id());
+            publishAfterCommit(new OrderStatusChangedEvent(
+                    updated.id(), locked.status(), targetStatus, updated.assignedRiderId(), updated.version(), updated.updatedAt()
+            ));
             return OrderResponse.from(updated);
+        }
+
+        if (targetStatus == OrderStatus.PICKED_UP) {
+            if (!assignmentRepository.hasActiveAssignment(locked.id(), actor.id())) {
+                throw new ApiException(HttpStatus.CONFLICT, "RIDER_NOT_ASSIGNED", "No active assignment for this rider");
+            }
+        }
+
+        if (targetStatus == OrderStatus.DELIVERED) {
+            dispatchJobRepository.findByOrderIdForUpdate(locked.id());
+            offerRepository.lockRiderCapacity(actor.id());
+            int released = assignmentRepository.releaseActiveAssignment(locked.id(), "DELIVERED");
+            if (released != 1) {
+                throw new ApiException(HttpStatus.CONFLICT, "INVALID_TRANSITION", "No active assignment to release");
+            }
         }
 
         if (targetStatus == OrderStatus.CANCELLED) {
@@ -210,6 +235,9 @@ public class OrderService {
                 updated.version()
         );
 
+        publishAfterCommit(new OrderStatusChangedEvent(
+                updated.id(), locked.status(), targetStatus, updated.assignedRiderId(), updated.version(), updated.updatedAt()
+        ));
         return OrderResponse.from(updated);
     }
 
@@ -354,6 +382,19 @@ public class OrderService {
             return objectMapper.writeValueAsString(response);
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("Failed to serialize idempotency response", ex);
+        }
+    }
+
+    private void publishAfterCommit(OrderStatusChangedEvent event) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    eventPublisher.publishEvent(event);
+                }
+            });
+        } else {
+            eventPublisher.publishEvent(event);
         }
     }
 }

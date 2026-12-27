@@ -243,6 +243,26 @@ public class OrderRepository {
         );
     }
 
+    /**
+     * Atomically assigns a rider only while the order is READY and unassigned.
+     * Leaves status as READY until explicit pickup.
+     */
+    public int assignRiderAtomically(UUID orderId, UUID riderId) {
+        return jdbcTemplate.update(
+                """
+                UPDATE orders
+                SET assigned_rider_id = ?,
+                    updated_at = CURRENT_TIMESTAMP,
+                    version = version + 1
+                WHERE id = ?
+                  AND status = 'READY'
+                  AND assigned_rider_id IS NULL
+                """,
+                riderId,
+                orderId
+        );
+    }
+
     public List<Order> findPage(
             ActorRole role,
             UUID actorId,

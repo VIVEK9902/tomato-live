@@ -409,7 +409,23 @@ class OrderIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total_elements").value(1));
 
-        // Assign rider via isolated fixture (dispatch arrives in Phases 07-08)
+        // Assign rider via real accepted offer + assignment fixture (strict FK & active-assignment check)
+        UUID fixtureOfferId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO rider_offers (id, order_id, rider_id, status, dispatch_round, offered_at, expires_at, accepted_at, distance_meters)
+                VALUES (?, ?, ?, 'ACCEPTED', 1, clock_timestamp() - interval '5 seconds', clock_timestamp() + interval '25 seconds', clock_timestamp(), 150.0)
+                """,
+                fixtureOfferId,
+                UUID.fromString(orderId),
+                riderA.id()
+        );
+        jdbcTemplate.update(
+                "INSERT INTO rider_assignments (order_id, rider_id, offer_id, assigned_at) VALUES (?, ?, ?, clock_timestamp())",
+                UUID.fromString(orderId),
+                riderA.id(),
+                fixtureOfferId
+        );
         jdbcTemplate.update(
                 "UPDATE orders SET assigned_rider_id = ? WHERE id = ?",
                 riderA.id(),

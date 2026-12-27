@@ -59,7 +59,10 @@ Set these under **Variables** in the Railway dashboard (using placeholders below
 | `RIDER_OFFLINE_SECONDS` | `60` | Rider silence cutoff in seconds (`>=60s` offline) |
 | `RIDER_CLEANUP_INTERVAL_MS` / `RIDER_CLEANUP_BATCH_SIZE` | `10000` / `200` | Bounded stale GEO cleanup sweep cadence & batch size |
 | `RIDER_SNAPSHOT_TTL_SECONDS` / `RIDER_CLEANUP_ENABLED` | `180` / `true` | Snapshot hash TTL and cleanup toggle |
-| `OFFER_TTL_SECONDS` | `30` | Phase 07+ |
+| `DISPATCH_ENABLED` / `DISPATCH_POLL_INTERVAL_MS` / `DISPATCH_BATCH_SIZE` | `true` / `250` / `10` | Durable PostgreSQL dispatch queue worker |
+| `DISPATCH_WORKER_THREADS` / `DISPATCH_LEASE_SECONDS` | `4` / `10` | Bounded worker pool & recoverable claim lease |
+| `DISPATCH_BACKOFF_MIN_MS` / `DISPATCH_BACKOFF_MAX_MS` / `DISPATCH_ROUND_COOLDOWN_MS` | `1000` / `15000` / `5000` | Capped retry backoff and round cooldown |
+| `OFFER_TTL_SECONDS` | `30` | Hard offer acceptance deadline (PostgreSQL `clock_timestamp()`) |
 | `SSE_ASYNC_TIMEOUT_MS` | `120000` | Phase 09+ |
 | `GEMINI_MODEL` | `<model-id>` | Phase 10+ |
 | `GEMINI_API_KEY` | `<api-key>` | Phase 10+ |

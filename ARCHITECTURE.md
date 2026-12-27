@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phases 01–07 are implemented and locally verified (CI green through Phase 06). Atomic offer acceptance (Phase 08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
+> **Status:** Phases 01–08 are implemented and locally verified (CI green through Phase 07). SSE tracking (Phase 09), AI support (Phase 10), full 100-rider/300-order simulator (Phase 11), and cloud provisioning remain planned/pending.
 
 ## System Overview
 
@@ -102,7 +102,12 @@ flowchart LR
 - **Expiry & rounds:** Expired offers are filtered immediately at query time on `GET /api/riders/{id}/offers` (exact `{offers:[{offer_id,order_id}]}`) and transitioned to `EXPIRED` by the worker before selecting the next nearest candidate in the same `dispatch_round`. Exhausting all eligible riders advances `dispatch_round` after `DISPATCH_ROUND_COOLDOWN_MS`.
 - **Redis vs PostgreSQL consistency:** Redis holds ephemeral location/presence; PostgreSQL is authoritative for orders, jobs, offers, and capacity. A tiny window exists between the Redis freshness recheck and DB commit (mitigated by rechecking freshness right before lock acquisition and again on acceptance in Phase 08).
 
-## Target Data Model Outline (Phases 08–09)
+## Implemented in Phase 08 (Atomic Offer Acceptance & Capacity Release)
+- **Acceptance transaction (`OfferAcceptanceService`):** Uses `TransactionTemplate` (`READ_COMMITTED`) returning a sealed outcome so late-acceptance expiry + job expedite COMMIT cleanly before throwing `409 OFFER_EXPIRED`. Strict lock order: `order → dispatch_job → rider_profile → rider_offer`. Rechecks rider online freshness, converts the pending reservation without double counting (`active_assignments + other_unexpired_pending_offers + 1 <= capacity`), executes `UPDATE rider_offers SET status='ACCEPTED', accepted_at=clock_timestamp() WHERE ... AND expires_at > clock_timestamp()`, inserts unique `rider_assignments`, conditionally assigns `orders.assigned_rider_id` (`status='READY' AND assigned_rider_id IS NULL`), completes the job, and emits `OrderAssignedEvent` strictly **after commit**.
+- **Pickup, delivery & cancellation (`OrderService`):** `READY → PICKED_UP` requires an active `rider_assignments` row matching the JWT rider (`released_at IS NULL`). `PICKED_UP → DELIVERED` and pre-pickup `CANCELLED` lock `order → dispatch_job → rider_profile`, release `rider_assignments` exactly once (`WHERE released_at IS NULL`), keep historical `assigned_rider_id` on delivered orders, and emit `OrderStatusChangedEvent` strictly via `TransactionSynchronization.afterCommit`.
+- **Database uniqueness guarantees:** `dispatch_jobs` PK (`order_id`), `rider_offers` partial unique indexes (`uq_pending_offer_per_order`, `uq_accepted_offer_per_order`), `rider_assignments` PK (`order_id`) + `UNIQUE (offer_id)` + composite FK `(offer_id, order_id, rider_id)`.
+
+## Target Data Model Outline (Phases 09–10)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.
