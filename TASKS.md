@@ -4,8 +4,8 @@
 |---|---|---|---|---|
 | 01 | Foundation, docs, Postgres/Redis Compose, Flyway, `/docs`, health, public repo | Mandatory | Done | Pushed `5c3cd91`; repo verified public |
 | 02 | Dockerfile, GitHub Actions CI, public hosting smoke test | Mandatory | In Progress | Local Docker & CI passed ([run 51973434305](https://github.com/VIVEK9902/tomato-live/actions/runs/51973434305)); Railway pending |
-| 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Done (Local) | `V2`, HS256 JWT, `eval/actors`, `auth/me`, admin CLI; 11 unit + 13 ITs passed; push/CI next |
-| 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Pending | — |
+| 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Done (Local + CI) | Pushed `118212f`; CI passed ([run 51987706532](https://github.com/VIVEK9902/tomato-live/actions/runs/51987706532)) |
+| 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Done (Local) | `V3`, idempotency, state machine, 20-thread race; 16 unit + 18 ITs passed; push next |
 | 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Pending | — |
 | 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Pending | — |
 | 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Pending | — |
@@ -47,4 +47,12 @@
 - [x] Update OpenAPI annotations (`/api/eval/actors` unauthenticated, `/api/auth/me` with `bearerAuth`) and upgrade CI actions (`checkout@v7`, `setup-java@v6`, `upload-artifact@v7`)
 - [x] Run `.\mvnw.cmd -B clean verify` (`11` unit + `13` Testcontainers ITs passed; 410-actor batch provisioned in `687 ms`)
 - [x] Verify Docker rebuild, `EVAL_ENABLED=false` (`404`), `EVAL_ENABLED=true` (`200`), `/api/auth/me` (all roles + `401`), restart token validity, and Flyway `V1` + `V2`
+- [x] Commit, push to `origin main` (`118212f`), and verify GitHub Actions CI run ([51987706532](https://github.com/VIVEK9902/tomato-live/actions/runs/51987706532), `success`, 0 warnings)
+
+## Phase 04 Checklist
+- [x] Add forward-only `V3__create_orders_and_history.sql` (`orders`, `order_status_history`, `order_idempotency`) with declarative `CHECK` constraints and partial indexes
+- [x] Implement `OrderStateMachine`, `OrderAuthorizationService`, `OrderRepository`, `OrderService`, `OrderController`, and `Hashing`
+- [x] Implement `POST /api/orders` (idempotent, `201`), `POST /api/orders/{id}/status` (`SELECT ... FOR UPDATE`), `GET /api/orders/{id}` (`404` for inaccessible), and paginated `GET /api/orders`
+- [x] Add `OrderStateMachineTest` (all 36 edge pairs + role/gate rules) and `OrderIT` (idempotency, 20-thread concurrent create, cancel-vs-accept race, lifecycle, pagination)
+- [x] Run `.\mvnw.cmd -B clean verify` (`16` unit + `18` Testcontainers ITs passed)
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

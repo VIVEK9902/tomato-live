@@ -33,6 +33,9 @@ public class ActorRepository {
     public record NewRiderProfileRow(UUID actorId, int capacity) {
     }
 
+    public record GeoPoint(double lat, double lng) {
+    }
+
     private static final int BATCH_SIZE = 200;
 
     private static final RowMapper<Actor> ACTOR_ROW_MAPPER = (rs, rowNum) -> {
@@ -189,5 +192,39 @@ public class ActorRepository {
                 active,
                 id
         );
+    }
+
+    public Optional<GeoPoint> findCustomerDefaultLocation(UUID customerId) {
+        List<GeoPoint> results = jdbcTemplate.query(
+                """
+                SELECT cp.default_latitude, cp.default_longitude
+                FROM customer_profiles cp
+                JOIN actors a ON a.id = cp.actor_id
+                WHERE cp.actor_id = ? AND a.is_active = TRUE
+                """,
+                (rs, rowNum) -> new GeoPoint(
+                        rs.getBigDecimal("default_latitude").doubleValue(),
+                        rs.getBigDecimal("default_longitude").doubleValue()
+                ),
+                customerId
+        );
+        return results.stream().findFirst();
+    }
+
+    public Optional<GeoPoint> findActiveRestaurantLocation(UUID restaurantId) {
+        List<GeoPoint> results = jdbcTemplate.query(
+                """
+                SELECT rp.latitude, rp.longitude
+                FROM restaurant_profiles rp
+                JOIN actors a ON a.id = rp.actor_id
+                WHERE rp.actor_id = ? AND a.is_active = TRUE
+                """,
+                (rs, rowNum) -> new GeoPoint(
+                        rs.getBigDecimal("latitude").doubleValue(),
+                        rs.getBigDecimal("longitude").doubleValue()
+                ),
+                restaurantId
+        );
+        return results.stream().findFirst();
     }
 }

@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phase 01 foundation, Phase 02 containerization/CI, and Phase 03 authentication/actors/evaluation API are implemented and locally verified. Domain modules (orders, payments, Redis GEO, dispatch worker, SSE, AI support) and cloud provisioning remain planned/pending.
+> **Status:** Phases 01–04 are implemented and locally verified (CI green through Phase 03). Payment webhooks (Phase 05), Redis GEO (Phase 06), dispatch worker (Phases 07–08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
 
 ## System Overview
 
@@ -31,7 +31,26 @@ flowchart LR
 - **Authorization & error handling:** `SecurityConfig` enables `@EnableMethodSecurity`, permits `ASYNC`/`ERROR` dispatches (preserving initial `REQUEST` auth for future SSE), keeps `POST /api/eval/actors` flag-gated (returns `404` when `EVAL_ENABLED=false`), and rejects all other unauthenticated business routes with uniform JSON. `RequestIdFilter` assigns/echoes `X-Request-Id` shared by security handlers and `GlobalExceptionHandler`. `CurrentActor` provides reusable `requireActor()`, `requireRole()`, and `requireSelfOrAdmin()` helpers.
 - **Evaluation API (`com.tomato.live.evaluation`) & Admin CLI:** `POST /api/eval/actors` validates bounds/coordinates and batch-inserts `actors` + profiles inside one `@Transactional` boundary (`ActorProvisioningService`), returning exact snake_case JSON (`riders`, `restaurants`, `customers`, no wrapper, never `ADMIN`). Initial rider Redis GEO presence seeding is deferred to Phase 06. `GET /api/auth/me` verifies bearer tokens and returns the current actor (`capacity` included for riders only). `AdminProvisioningRunner` (`@Profile("admin-provision")`) is an operator-only CLI runner with no HTTP endpoint.
 
-## Target Data Model Outline (Phases 04–08)
+## Implemented in Phase 04 (Orders, Idempotency & State Machine)
+- **Flyway `V3__create_orders_and_history.sql`:** Creates `orders` (FKs to `customer_profiles`, `restaurant_profiles`, `rider_profiles`; `NUMERIC(14,2)` positive total; declarative `CHECK` constraints enforcing paid-for-accepted, assigned-for-picked-up/delivered, and terminal timestamps; partial indexes for rider active load and `READY` unassigned queue), `order_status_history` (`UNIQUE (order_id, order_version)`), and `order_idempotency` (`PK (customer_id, idempotency_key)` with SHA-256 `request_hash` and saved `JSONB` creation snapshot).
+- **Concurrency-safe idempotency (`OrderService.createOrder`):** Within one `@Transactional` block (`READ COMMITTED`), executes `INSERT INTO order_idempotency ... ON CONFLICT (customer_id, idempotency_key) DO NOTHING`. Concurrent identical callers block on PostgreSQL's unique index until the winner commits or rolls back; losing transactions re-read the committed row with a fresh snapshot, returning the saved `201` creation response verbatim on hash match (even after later status changes) or `409 IDEMPOTENCY_KEY_REUSED` on mismatch. Canonical SHA-256 fingerprint normalizes `total` to 2 decimals (`250` == `250.00`) and hashes omitted `delivery_location` as `"OMITTED"` so later default-address edits cannot break retries.
+- **Centralized state machine (`OrderStateMachine`):** Single transition policy covering `PLACED → ACCEPTED | CANCELLED`, `ACCEPTED → READY | CANCELLED`, `READY → PICKED_UP | CANCELLED` (restaurant/admin cancel only), and `PICKED_UP → DELIVERED`. `OrderService.updateStatus` locks the order row with `SELECT ... FOR UPDATE` before validating role/ownership, legal edge, `paid_at` gate (`409 PAYMENT_REQUIRED`), and assignment (`409 RIDER_NOT_ASSIGNED`). `GET /api/orders/{id}` returns `404` for inaccessible orders; `GET /api/orders` paginates in SQL scoped by actor role. Extension points are reserved inside the `READY` and terminal transactions for Phases 07–08.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLACED: "POST /api/orders (idempotent)"
+    PLACED --> ACCEPTED: "RESTAURANT (requires paid_at)"
+    PLACED --> CANCELLED: "CUSTOMER / RESTAURANT / ADMIN"
+    ACCEPTED --> READY: "RESTAURANT"
+    ACCEPTED --> CANCELLED: "CUSTOMER / RESTAURANT / ADMIN"
+    READY --> PICKED_UP: "Assigned RIDER"
+    READY --> CANCELLED: "RESTAURANT / ADMIN"
+    PICKED_UP --> DELIVERED: "Assigned RIDER"
+    DELIVERED --> [*]
+    CANCELLED --> [*]
+```
+
+## Target Data Model Outline (Phases 05–08)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.

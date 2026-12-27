@@ -1,0 +1,325 @@
+package com.tomato.live.order.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tomato.live.actor.model.ActorRole;
+import com.tomato.live.actor.repository.ActorRepository;
+import com.tomato.live.actor.repository.ActorRepository.GeoPoint;
+import com.tomato.live.auth.model.AuthenticatedActor;
+import com.tomato.live.common.crypto.Hashing;
+import com.tomato.live.common.error.ApiException;
+import com.tomato.live.common.validation.GeoValidation;
+import com.tomato.live.order.dto.CreateOrderRequest;
+import com.tomato.live.order.dto.OrderPageResponse;
+import com.tomato.live.order.dto.OrderResponse;
+import com.tomato.live.order.dto.UpdateOrderStatusRequest;
+import com.tomato.live.order.model.Order;
+import com.tomato.live.order.model.OrderStatus;
+import com.tomato.live.order.repository.OrderRepository;
+import com.tomato.live.order.repository.OrderRepository.IdempotencyRecord;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class OrderService {
+
+    public static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;
+    public static final int MAX_PAGE_SIZE = 100;
+
+    private final OrderRepository orderRepository;
+    private final ActorRepository actorRepository;
+    private final OrderStateMachine orderStateMachine;
+    private final OrderAuthorizationService orderAuthorizationService;
+    private final ObjectMapper objectMapper;
+
+    public OrderService(
+            OrderRepository orderRepository,
+            ActorRepository actorRepository,
+            OrderStateMachine orderStateMachine,
+            OrderAuthorizationService orderAuthorizationService,
+            ObjectMapper objectMapper
+    ) {
+        this.orderRepository = orderRepository;
+        this.actorRepository = actorRepository;
+        this.orderStateMachine = orderStateMachine;
+        this.orderAuthorizationService = orderAuthorizationService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public OrderResponse createOrder(
+            AuthenticatedActor customer,
+            String rawIdempotencyKey,
+            CreateOrderRequest request
+    ) {
+        if (customer.role() != ActorRole.CUSTOMER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "Only CUSTOMER actors can place orders");
+        }
+
+        String idempotencyKey = validateIdempotencyKey(rawIdempotencyKey);
+        UUID restaurantId = parseUuid(request.restaurant_id(), "VALIDATION_FAILED", "restaurant_id must be a valid UUID");
+        BigDecimal normalizedTotal = normalizeAndValidateTotal(request.total());
+
+        String canonicalDelivery = "OMITTED";
+        if (request.delivery_location() != null) {
+            GeoValidation.requireValidCoordinates(request.delivery_location().lat(), request.delivery_location().lng());
+            canonicalDelivery = GeoValidation.toCoordinate(request.delivery_location().lat()).toPlainString()
+                    + "," + GeoValidation.toCoordinate(request.delivery_location().lng()).toPlainString();
+        }
+
+        // Fingerprint excludes dynamically resolved DB defaults so retries stay stable.
+        String canonicalRequest = "v1|restaurant=" + restaurantId
+                + "|total=" + normalizedTotal.toPlainString()
+                + "|delivery=" + canonicalDelivery;
+        String requestHash = Hashing.sha256Hex(canonicalRequest);
+
+        int reserved = orderRepository.reserveIdempotencyKey(customer.id(), idempotencyKey, requestHash);
+        if (reserved == 0) {
+            return replayOrRejectIdempotency(customer.id(), idempotencyKey, requestHash);
+        }
+
+        // Only the winning transaction validates restaurant & creates order/history rows.
+        // Any exception rolls back the uncommitted idempotency reservation as well.
+        GeoPoint pickup = actorRepository.findActiveRestaurantLocation(restaurantId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "RESTAURANT_NOT_FOUND", "Restaurant not found"));
+
+        GeoPoint delivery;
+        if (request.delivery_location() != null) {
+            delivery = new GeoPoint(
+                    GeoValidation.toCoordinate(request.delivery_location().lat()).doubleValue(),
+                    GeoValidation.toCoordinate(request.delivery_location().lng()).doubleValue()
+            );
+        } else {
+            delivery = actorRepository.findCustomerDefaultLocation(customer.id())
+                    .orElseThrow(() -> new ApiException(
+                            HttpStatus.BAD_REQUEST,
+                            "VALIDATION_FAILED",
+                            "delivery_location is required when no default customer address exists"
+                    ));
+        }
+
+        UUID orderId = UUID.randomUUID();
+        Order created = orderRepository.insertOrder(
+                orderId,
+                customer.id(),
+                restaurantId,
+                normalizedTotal,
+                pickup.lat(),
+                pickup.lng(),
+                delivery.lat(),
+                delivery.lng()
+        );
+        orderRepository.insertStatusHistory(
+                created.id(),
+                null,
+                OrderStatus.PLACED,
+                customer.id(),
+                "Order placed",
+                created.version()
+        );
+
+        OrderResponse response = OrderResponse.from(created);
+        orderRepository.completeIdempotencyRecord(
+                customer.id(),
+                idempotencyKey,
+                created.id(),
+                HttpStatus.CREATED.value(),
+                serializeResponse(response)
+        );
+        return response;
+    }
+
+    @Transactional
+    public OrderResponse updateStatus(
+            AuthenticatedActor actor,
+            UUID orderId,
+            UpdateOrderStatusRequest request
+    ) {
+        OrderStatus targetStatus = OrderStatus.fromValue(request.status())
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "VALIDATION_FAILED",
+                        "Unsupported order status: " + request.status()
+                ));
+
+        // Canonical lock order starts with the order row.
+        Order locked = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found"));
+
+        orderStateMachine.validateTransition(locked, targetStatus, actor);
+
+        String reason = (request.reason() == null || request.reason().isBlank())
+                ? null
+                : request.reason().trim();
+
+        Order updated = orderRepository.updateStatus(
+                locked.id(),
+                targetStatus,
+                targetStatus == OrderStatus.CANCELLED ? reason : null
+        );
+        orderRepository.insertStatusHistory(
+                updated.id(),
+                locked.status(),
+                targetStatus,
+                actor.id(),
+                reason != null ? reason : "Status changed to " + targetStatus,
+                updated.version()
+        );
+
+        // Phase 07 extension point: when targetStatus == OrderStatus.READY, enqueue durable
+        // dispatch_jobs row inside THIS SAME transaction (no dispatch logic in MVC handlers).
+        // Phase 08 extension point: when targetStatus is DELIVERED or CANCELLED (if assigned),
+        // release active assignment and revoke pending dispatch_jobs/offers inside this transaction.
+        return OrderResponse.from(updated);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderResponse getOrder(AuthenticatedActor actor, UUID orderId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found"));
+        if (!orderAuthorizationService.canRead(order, actor)) {
+            // Return 404 to avoid leaking existence of other actors' orders.
+            throw new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found");
+        }
+        return OrderResponse.from(order);
+    }
+
+    @Transactional(readOnly = true)
+    public OrderPageResponse listOrders(
+            AuthenticatedActor actor,
+            int page,
+            int size,
+            String statusParam
+    ) {
+        if (page < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "page must be non-negative");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    "size must be between 1 and " + MAX_PAGE_SIZE
+            );
+        }
+        OrderStatus statusFilter = null;
+        if (statusParam != null && !statusParam.isBlank()) {
+            statusFilter = OrderStatus.fromValue(statusParam.trim())
+                    .orElseThrow(() -> new ApiException(
+                            HttpStatus.BAD_REQUEST,
+                            "VALIDATION_FAILED",
+                            "Unsupported status filter: " + statusParam
+                    ));
+        }
+
+        long offset = (long) page * size;
+        if (offset > Integer.MAX_VALUE) {
+            return new OrderPageResponse(List.of(), page, size, 0L, 0);
+        }
+
+        long totalElements = orderRepository.countScoped(actor.role(), actor.id(), statusFilter);
+        List<OrderResponse> orders = orderRepository
+                .findPage(actor.role(), actor.id(), statusFilter, size, (int) offset)
+                .stream()
+                .map(OrderResponse::from)
+                .toList();
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / size);
+        return new OrderPageResponse(orders, page, size, totalElements, totalPages);
+    }
+
+    private OrderResponse replayOrRejectIdempotency(UUID customerId, String key, String requestHash) {
+        IdempotencyRecord existing = orderRepository.findIdempotencyRecord(customerId, key)
+                .orElseThrow(() -> new ApiException(
+                        HttpStatus.CONFLICT,
+                        "IDEMPOTENCY_CONFLICT",
+                        "Concurrent request conflict; please retry"
+                ));
+
+        if (!existing.requestHash().equals(requestHash)) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "IDEMPOTENCY_KEY_REUSED",
+                    "Idempotency-Key was already used with a different request payload"
+            );
+        }
+        if (existing.responseBodyJson() == null) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "IDEMPOTENCY_CONFLICT",
+                    "Idempotent request is still in progress; please retry"
+            );
+        }
+        try {
+            return objectMapper.readValue(existing.responseBodyJson(), OrderResponse.class);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to deserialize persisted idempotency response", ex);
+        }
+    }
+
+    private String validateIdempotencyKey(String rawKey) {
+        if (rawKey == null || rawKey.isBlank()) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    "Idempotency-Key header must not be blank"
+            );
+        }
+        String trimmed = rawKey.trim();
+        if (trimmed.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    "Idempotency-Key header must be at most " + MAX_IDEMPOTENCY_KEY_LENGTH + " characters"
+            );
+        }
+        return trimmed;
+    }
+
+    private BigDecimal normalizeAndValidateTotal(BigDecimal rawTotal) {
+        if (rawTotal == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "total is required");
+        }
+        if (rawTotal.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "total must be positive");
+        }
+        BigDecimal stripped = rawTotal.stripTrailingZeros();
+        if (stripped.scale() > 2) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    "total must have at most 2 decimal places"
+            );
+        }
+        BigDecimal normalized = rawTotal.setScale(2, RoundingMode.UNNECESSARY);
+        // Matches NUMERIC(14, 2) upper bound
+        if (normalized.precision() > 14) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    "total exceeds maximum supported amount"
+            );
+        }
+        return normalized;
+    }
+
+    private UUID parseUuid(String value, String errorCode, String message) {
+        try {
+            return UUID.fromString(value.trim());
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, errorCode, message);
+        }
+    }
+
+    private String serializeResponse(OrderResponse response) {
+        try {
+            return objectMapper.writeValueAsString(response);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize idempotency response", ex);
+        }
+    }
+}
