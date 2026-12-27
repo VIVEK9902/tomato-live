@@ -14,7 +14,8 @@
 | 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report (`M7`) | Mandatory | Done (Local + CI) | Pushed `0ffe618`; CI passed ([run 52091582081](https://github.com/VIVEK9902/tomato-live/actions/runs/52091582081)) |
 | 11 | Race tests (`G1`), load simulator 200/300 orders (`G2`), SQL audit & contract regression | Mandatory | Done (Local + CI) | Pushed `902c421`; CI passed ([run 52095673073](https://github.com/VIVEK9902/tomato-live/actions/runs/52095673073)) |
 | 12A | React + TypeScript Vite frontend initialization (no Tailwind/shadcn/UI yet) | Setup | Done (Local + CI) | Pushed `c137feba`; CI passed ([run 52128435778](https://github.com/VIVEK9902/tomato-live/actions/runs/52128435778)) |
-| 12B | Verify owner's manual Tailwind CSS v4 setup & frontend build | Setup | Done (Local) | Owner configured Tailwind v4; `oxlint` + local `tsc -b && vite build` + emitted CSS verified; live browser check unverified (`chrome_devtools` MCP unavailable); CI next |
+| 12B | Verify owner's manual Tailwind CSS v4 setup & frontend build | Setup | Done (Local + CI) | Pushed `a5426cc`; CI passed ([run 52133062663](https://github.com/VIVEK9902/tomato-live/actions/runs/52133062663)); browser check unverified |
+| 12C | Backend CORS + full React live delivery demo + tests + Vercel SPA config | Integration | Done (Local) | `107/107` Java, `5/5` Python, `10/10` frontend, `14/14` live cross-origin API/SSE checks; interactive browser check unverified; push/CI next |
 | 12 | Atomic Redis rate limiting + optional minimal demo UI | Optional | Pending | Skip if time is tight |
 | 13 | Public verification, full docs, secret scan, 20-min walkthrough prep | Mandatory | Pending | — |
 
@@ -142,4 +143,16 @@
 - [ ] Real browser computed-style & console checks at `390px` and `1440px` — **unverified** (`chrome_devtools` MCP unavailable in session)
 - [x] Remove temporary probe, confirm clean `frontend/src/App.tsx`, and rerun final `npm run lint` and `npm run build`
 - [x] Document starter `frontend/src/App.css` constraints (undefined CSS variables after `index.css` replacement; cleanup deferred to dashboard phase)
+- [x] Commit, push to `origin main` (`a5426cc`), and verify GitHub Actions CI run ([52133062663](https://github.com/VIVEK9902/tomato-live/actions/runs/52133062663), `success`)
+
+## Phase 12C Checklist
+- [x] Add exact-origin Spring Security CORS (`CORS_ALLOWED_ORIGINS`, `CorsProperties`, `SecurityConfig`, `application.yml`, `docker-compose.yml`, `.env.example`, no wildcards, no cookie credentials)
+- [x] Add `CorsPropertiesTest` (4) and `CorsIT` (4, incl. preflight, denied origin, `401` envelope + exposed headers, cross-origin SSE)
+- [x] Replace Vite starter and remove `App.css`; keep owner's `@import "tailwindcss";` + `@tailwindcss/vite`
+- [x] Implement actor-isolated API clients, in-memory Zustand store (no persist/devtools), chunked UTF-8 SSE parser, monotonic/terminal tracking reducer, and session-level rider ping loop (`~5s`)
+- [x] Implement routes `/`, `/customer`, `/restaurant`, `/rider`, `/admin` (separate verified `ADMIN` token), and `frontend/vercel.json`
+- [x] Add 10 focused frontend unit tests (`frontend/tests/frontend.test.ts`) and run `npm test` in CI
+- [x] Verify `oxlint` (`0` warnings/errors), `npm test` (`10/10`), `tsc -b && vite build`, `mvnw.cmd -B clean verify` (`45` unit + `62` IT = `107/107`), `scripts/test_simulator.py` (`5/5`), local backend container CORS update, and `14/14` live cross-origin API/payment/dispatch/SSE/ETA/reconnect/cancel checks
+- [ ] Interactive real-browser walkthrough (`390px`/`768px`/`1440px`) — **unverified** (`chrome_devtools` MCP unavailable in session)
+- [x] Document Vercel SPA config, CORS, terminal payment prerequisite, and limitations in `docs/DEPLOYMENT.md`, `README.md`, and `TASKS.md`
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

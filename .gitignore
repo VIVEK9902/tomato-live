@@ -76,6 +76,7 @@ dist/
 # Frontend local artifacts & private env files (keep frontend/.env.example)
 frontend/node_modules/
 frontend/dist/
+frontend/.tmp-tests/
 frontend/.env
 frontend/.env.local
 frontend/.env.*.local

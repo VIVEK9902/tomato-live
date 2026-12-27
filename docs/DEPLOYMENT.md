@@ -53,6 +53,7 @@ Set these under **Variables** in the Railway dashboard (using placeholders below
 | `JWT_ISSUER` | `tomato-live` | JWT issuer claim |
 | `JWT_AUDIENCE` | `tomato-live-api` | JWT audience claim |
 | `JWT_TTL_SECONDS` | `86400` | Issued actor token lifetime (seconds) |
+| `CORS_ALLOWED_ORIGINS` | `<exact frontend origin(s)>` | Comma-separated exact `http`/`https` browser origins (e.g., `https://<app>.vercel.app`). Wildcards, paths, queries, and credentials are rejected |
 | `PAYMENT_WEBHOOK_SECRET` | `<exact evaluator secret>` | **Required** at startup (must be distinct from `JWT_SECRET`). Set privately in Railway Variables only — never commit or paste in chat |
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay timestamp skew tolerance (seconds, max `3600`) |
 | `DISPATCH_SEARCH_RADIUS_KM` | `5.0` | Rider GEO search radius default (Phase 06+) |
@@ -114,6 +115,21 @@ Confirm:
 - **Groq AI support (`POST /api/support/ask`, Phase 10):** Configure `AI_ENABLED=true` and `GROQ_API_KEY` strictly in Railway Variables (never in Dockerfile `ARG` or Git). Application-level Redis budgets (`AI_PROVIDER_MAX_REQUESTS_PER_MINUTE`, `AI_PROVIDER_DAILY_BUDGET`) protect this app's allowance only and do not measure unrelated account usage; `mode: "FALLBACK"` activates automatically on missing key, `429`, timeout, outage, or invalid tool response.
 - **Swagger redirect uses `http://` instead of `https://`:** Confirm `server.forward-headers-strategy: framework` is active (already configured in `application.yml`).
 
-### 8. Cost, Sleep, and Availability Window Notes
+### 8. Frontend Hosting on Vercel (Phase 12C)
+No deployment has been executed yet. When ready to host the React demo frontend on Vercel:
+1. Import `VIVEK9902/tomato-live` (branch `main`).
+2. Configure the Vercel project:
+   - **Root Directory:** `frontend`
+   - **Install Command:** `npm ci`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+   - **SPA Routing:** `frontend/vercel.json` rewrites `/(.*)` → `/index.html` for direct deep links (`/customer`, `/restaurant`, `/rider`, `/admin`).
+3. Set public browser environment variables in Vercel:
+   - `VITE_API_BASE_URL=https://<your-backend-https-domain>`
+   - `VITE_APP_NAME=Tomato Live`
+   - Never put `GROQ_API_KEY`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, DB/Redis URLs, or issued tokens in `VITE_*` variables.
+4. Set `CORS_ALLOWED_ORIGINS=https://<your-vercel-domain>` (comma-separated if you also keep `http://localhost:5173`) on the **backend** service so cross-origin `Authorization`, `Idempotency-Key`, `X-Request-Id`, `Retry-After`, and authenticated SSE calls succeed without wildcards or cookie credentials.
+
+### 9. Cost, Sleep, and Availability Window Notes
 - Assessment requires the live service to remain accessible through **31 January 2027**.
 - **Trial / Free tier risks:** Free/trial Railway plans may have credit caps, ephemeral disk resets on free plugins, or auto-sleep settings that cause cold-start latency. Disable serverless/sleep on `backend` if available and verify remaining credits/plan expiry cover through **31 January 2027** before final submission.

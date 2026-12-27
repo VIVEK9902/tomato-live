@@ -1,1 +1,81 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --color-canvas: #faf7f2;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3eee6;
+  --color-ink: #1f1d1b;
+  --color-ink-muted: #5c5650;
+  --color-border-warm: #e4ddd3;
+  --color-tomato: #b42318;
+  --color-tomato-hover: #912018;
+  --color-tomato-soft: #fef3f2;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+  }
+
+  #root {
+    min-height: 100svh;
+    width: 100%;
+    text-align: left;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-tomato);
+    outline-offset: 2px;
+  }
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  z-index: 0;
+}
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --color-canvas: #faf7f2;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3eee6;
+  --color-ink: #1f1d1b;
+  --color-ink-muted: #5c5650;
+  --color-border-warm: #e4ddd3;
+  --color-tomato: #b42318;
+  --color-tomato-hover: #912018;
+  --color-tomato-soft: #fef3f2;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+  }
+
+  #root {
+    min-height: 100svh;
+    width: 100%;
+    text-align: left;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-tomato);
+    outline-offset: 2px;
+  }
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  z-index: 0;
+}
