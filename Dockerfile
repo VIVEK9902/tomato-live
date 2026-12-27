@@ -1,18 +1,13 @@
-# ---- Stage 1: Build executable JAR with Maven Wrapper & Java 21 JDK ----
-FROM eclipse-temurin:21-jdk-alpine AS build
+# ---- Stage 1: Build executable JAR with preinstalled Maven & Java 21 JDK ----
+FROM maven:3.9.11-eclipse-temurin-21 AS build
+
 WORKDIR /workspace/backend
 
-# Copy wrapper and Maven descriptor first to maximize dependency layer caching
-COPY backend/mvnw ./mvnw
-COPY backend/mvnw.cmd ./mvnw.cmd
-COPY backend/.mvn ./.mvn
 COPY backend/pom.xml ./pom.xml
-
-RUN chmod +x ./mvnw && ./mvnw -B dependency:go-offline
-
-# Copy application source and package (full Maven verify runs independently and in CI)
+COPY backend/settings-docker.xml ./settings-docker.xml
 COPY backend/src ./src
-RUN ./mvnw -B -DskipTests package
+
+RUN mvn -B -ntp -s settings-docker.xml -Dmaven.test.skip=true package
 
 # ---- Stage 2: Minimal non-root Java 21 JRE runtime ----
 FROM eclipse-temurin:21-jre-alpine AS runtime
