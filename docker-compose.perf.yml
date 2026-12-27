@@ -1,0 +1,87 @@
+# Isolated disposable performance & simulator stack.
+# Completely separate project name, containers, network, volume, and host ports
+# so the owner's development stack and root .env remain untouched.
+#
+# Usage (pass ephemeral secrets via shell env vars only):
+#   docker compose -f docker-compose.perf.yml up -d
+#   docker compose -f docker-compose.perf.yml down -v
+name: tomato-live-perf
+
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    container_name: tomato-live-perf-postgres
+    environment:
+      POSTGRES_DB: tomato_live_perf
+      POSTGRES_USER: tomato_perf
+      POSTGRES_PASSWORD: ${PERF_DB_PASSWORD:?PERF_DB_PASSWORD must be set}
+    ports:
+      - "127.0.0.1:15433:5432"
+    volumes:
+      - tomato_live_perf_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tomato_perf -d tomato_live_perf"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+      start_period: 3s
+
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: tomato-live-perf-redis
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    ports:
+      - "127.0.0.1:16380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+      start_period: 2s
+
+  backend:
+    image: ${PERF_IMAGE:-tomato-live:local}
+    container_name: tomato-live-perf-backend
+    stop_grace_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "9090"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/tomato_live_perf
+      POSTGRES_USER: tomato_perf
+      POSTGRES_PASSWORD: ${PERF_DB_PASSWORD:?PERF_DB_PASSWORD must be set}
+      REDIS_URL: redis://redis:6379
+      DB_POOL_MAX_SIZE: ${PERF_DB_POOL_MAX_SIZE:-10}
+      DB_POOL_MIN_IDLE: ${PERF_DB_POOL_MIN_IDLE:-2}
+      EVAL_ENABLED: "true"
+      AI_ENABLED: "false"
+      JWT_SECRET: ${PERF_JWT_SECRET:?PERF_JWT_SECRET must be set}
+      JWT_ISSUER: tomato-live
+      JWT_AUDIENCE: tomato-live-api
+      JWT_TTL_SECONDS: "86400"
+      PAYMENT_WEBHOOK_SECRET: ${PERF_WEBHOOK_SECRET:?PERF_WEBHOOK_SECRET must be set}
+      PAYMENT_WEBHOOK_TOLERANCE_SECONDS: "300"
+      DISPATCH_ENABLED: "true"
+      DISPATCH_POLL_INTERVAL_MS: ${PERF_DISPATCH_POLL_INTERVAL_MS:-250}
+      DISPATCH_BATCH_SIZE: ${PERF_DISPATCH_BATCH_SIZE:-10}
+      DISPATCH_WORKER_THREADS: ${PERF_DISPATCH_WORKER_THREADS:-4}
+      DISPATCH_LEASE_SECONDS: "10"
+      DISPATCH_SEARCH_RADIUS_KM: "5.0"
+      RIDER_OFFLINE_SECONDS: "60"
+      OFFER_TTL_SECONDS: "30"
+      SSE_ASYNC_TIMEOUT_MS: "1800000"
+    ports:
+      - "127.0.0.1:19090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/actuator/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 15s
+
+volumes:
+  tomato_live_perf_pgdata:
+    name: tomato_live_perf_pgdata

@@ -480,6 +480,100 @@ class DispatchConcurrencyIT {
         assertThat(offerRepository.findById(rbOffer.id()).orElseThrow().status()).isEqualTo(OfferStatus.PENDING);
     }
 
+    @Test
+    void race13_deliveryRacingWithConcurrentDispatchNeverExceedsCapacity() throws Exception {
+        ProvisionedActor r1 = createOnlineRider(1, REST_LAT + 0.001, REST_LNG);
+        AuthenticatedActor r1Actor = riderActor(r1);
+        UUID order1 = createReadyOrder("r13-1");
+        UUID order2 = createReadyOrder("r13-2");
+        runDispatchCycle();
+
+        RiderOffer offer1 = offerRepository.findPendingOfferForOrder(order1).orElseThrow();
+        offerAcceptanceService.acceptOffer(r1Actor, r1.id(), offer1.id());
+        orderService.updateStatus(r1Actor, order1, new UpdateOrderStatusRequest("PICKED_UP", null));
+
+        // Ready order2 for immediate retry and race DELIVERED(order1) against dispatch workers claiming order2
+        jdbcTemplate.update("UPDATE dispatch_jobs SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE order_id = ?", order2);
+
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        CountDownLatch ready = new CountDownLatch(3);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<String> deliverF = pool.submit(() -> {
+                ready.countDown(); start.await(5, TimeUnit.SECONDS);
+                return orderService.updateStatus(r1Actor, order1, new UpdateOrderStatusRequest("DELIVERED", null)).status();
+            });
+            Future<?> worker1 = pool.submit(() -> {
+                ready.countDown();
+                try { start.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                runDispatchCycle();
+            });
+            Future<?> worker2 = pool.submit(() -> {
+                ready.countDown();
+                try { start.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                runDispatchCycle();
+            });
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(deliverF.get(10, TimeUnit.SECONDS)).isEqualTo("DELIVERED");
+            worker1.get(10, TimeUnit.SECONDS);
+            worker2.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(count("SELECT COUNT(*) FROM rider_assignments WHERE rider_id = ? AND released_at IS NULL", r1.id())).isZero();
+        assertThat(offerRepository.calculateRiderLoad(r1.id(), null)).isLessThanOrEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM rider_offers WHERE rider_id = ? AND status = 'PENDING'", r1.id())).isLessThanOrEqualTo(1);
+    }
+
+    @Test
+    void race14_riderGoingStaleBeforeOfferIsSkippedForFreshRider() {
+        ProvisionedActor staleNear = createOnlineRider(2, REST_LAT + 0.0005, REST_LNG);
+        ProvisionedActor freshFarther = createOnlineRider(2, REST_LAT + 0.0020, REST_LNG);
+        UUID orderId = createReadyOrder("r14-stale");
+
+        // Make nearest rider stale (>= 60s) before dispatch matching runs
+        long staleMs = java.time.Instant.now().minusSeconds(90).toEpochMilli();
+        redisTemplate.opsForZSet().add("tomato:riders:last_seen", staleNear.id().toString(), staleMs);
+
+        runDispatchCycle();
+        RiderOffer offer = offerRepository.findPendingOfferForOrder(orderId).orElseThrow();
+        assertThat(offer.riderId()).isEqualTo(freshFarther.id());
+        assertThat(offer.riderId()).isNotEqualTo(staleNear.id());
+        assertThat(offerRepository.calculateRiderLoad(staleNear.id(), null)).isZero();
+    }
+
+    @Test
+    void race15_capacityRecoversAfterExpiredOfferAndReassignsNextRider() {
+        ProvisionedActor r1 = createOnlineRider(1, REST_LAT + 0.0005, REST_LNG);
+        ProvisionedActor r2 = createOnlineRider(1, REST_LAT + 0.0015, REST_LNG);
+        UUID order1 = createReadyOrder("r15-1");
+        runDispatchCycle();
+
+        RiderOffer offer1 = offerRepository.findPendingOfferForOrder(order1).orElseThrow();
+        assertThat(offer1.riderId()).isEqualTo(r1.id());
+        assertThat(offerRepository.calculateRiderLoad(r1.id(), null)).isEqualTo(1);
+
+        // Expire offer1 and trigger reassignment -> order1 goes to r2 and r1's load returns to 0
+        jdbcTemplate.update(
+                "UPDATE rider_offers SET offered_at = clock_timestamp() - interval '35 seconds', expires_at = clock_timestamp() - interval '5 seconds' WHERE id = ?",
+                offer1.id()
+        );
+        jdbcTemplate.update("UPDATE dispatch_jobs SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE order_id = ?", order1);
+        runDispatchCycle();
+
+        assertThat(offerRepository.findById(offer1.id()).orElseThrow().status()).isEqualTo(OfferStatus.EXPIRED);
+        assertThat(offerRepository.calculateRiderLoad(r1.id(), null)).isZero();
+        RiderOffer offer2 = offerRepository.findPendingOfferForOrder(order1).orElseThrow();
+        assertThat(offer2.riderId()).isEqualTo(r2.id());
+
+        // r1 is now free to accept a brand new order2
+        UUID order2 = createReadyOrder("r15-2");
+        runDispatchCycle();
+        assertThat(offerRepository.findPendingOfferForOrder(order2).orElseThrow().riderId()).isEqualTo(r1.id());
+    }
+
     private ProvisionedActor createOnlineRider(int capacity, double lat, double lng) {
         ProvisionedBatch batch = actorProvisioningService.provisionEvaluationBatch(1, 0, 0, lat, lng, capacity);
         ProvisionedActor r = batch.riders().get(0);

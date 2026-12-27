@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phases 01–10 are implemented and locally verified (CI green through Phase 09, [run 52087848144](https://github.com/VIVEK9902/tomato-live/actions/runs/52087848144)). Full 100-rider/300-order load simulator (Phase 11) and cloud provisioning remain pending.
+> **Status:** Phases 01–11 are implemented and locally verified (CI green through Phase 10, [run 52091582081](https://github.com/VIVEK9902/tomato-live/actions/runs/52091582081)). See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for measured 200-order/300-order load and invariant audit results. Cloud provisioning on Railway remains pending.
 
 ## System Overview
 

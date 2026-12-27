@@ -11,8 +11,8 @@
 | 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Done (Local + CI) | Pushed `f8e793f`; CI passed ([run 52078605784](https://github.com/VIVEK9902/tomato-live/actions/runs/52078605784)) |
 | 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Done (Local + CI) | Pushed `2a8fe52`; CI passed ([run 52079972769](https://github.com/VIVEK9902/tomato-live/actions/runs/52079972769), 0 warnings) |
 | 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Done (Local + CI) | Pushed `aa2a7a4`; CI passed ([run 52087848144](https://github.com/VIVEK9902/tomato-live/actions/runs/52087848144)) |
-| 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report | Mandatory | Done (Local) | `41` unit + `55` ITs (`96/96`), 3 live Groq `openai/gpt-oss-20b` smoke calls + `FALLBACK` verified; push/CI next |
-| 11 | Race tests, simulator (200/300 order profiles), contract regression | Mandatory | Pending | — |
+| 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report (`M7`) | Mandatory | Done (Local + CI) | Pushed `0ffe618`; CI passed ([run 52091582081](https://github.com/VIVEK9902/tomato-live/actions/runs/52091582081)) |
+| 11 | Race tests (`G1`), load simulator 200/300 orders (`G2`), SQL audit & contract regression | Mandatory | Done (Local) | `41` unit + `58` ITs (`99/99`), `5/5` sim unit tests, `15/15` contracts, `smoke`/`sat`/`std` 200/`eval` 300 `PASS` + `db_audit=PASS`; push/CI next |
 | 12 | Atomic Redis rate limiting + optional minimal demo UI | Optional | Pending | Skip if time is tight |
 | 13 | Public verification, full docs, secret scan, 20-min walkthrough prep | Mandatory | Pending | — |
 
@@ -110,4 +110,15 @@
 - [x] Add `DelayClassificationServiceTest` (6), `SupportToolAndGroundingTest` (3), and `SupportAndDelayIT` (4, local Groq stub — zero real quota consumed)
 - [x] Run `docker compose config --quiet` and `.\mvnw.cmd -B clean verify` (`41` unit + `55` ITs = `96/96` passed)
 - [x] Rebuild Docker (`390MB`, no `.env` in image), verify OpenAPI, run 3 bounded live Groq `openai/gpt-oss-20b` smoke calls (`get_order_status`, `get_delivery_eta`, `classify_delay`), and verify `AI_ENABLED=false` `FALLBACK` mode (`67.0ms`) + `404` ownership guard
+- [x] Commit, push to `origin main` (`0ffe618`), and verify GitHub Actions CI run ([52091582081](https://github.com/VIVEK9902/tomato-live/actions/runs/52091582081), `success`)
+
+## Phase 11 Checklist
+- [x] Add `race13`–`race15` to `DispatchConcurrencyIT` (all 14 race scenarios covered across Testcontainers suites)
+- [x] Create isolated disposable `docker-compose.perf.yml` (`tomato-live-perf`, `AI_ENABLED=false`, ephemeral runtime secrets)
+- [x] Refactor `scripts/send-payment.py` to reuse `scripts/simulator/payments.py` (exact CLI preserved)
+- [x] Build reusable async simulator (`scripts/simulate.py`, `scripts/simulator/*`, `scripts/requirements-simulator.txt`, `scripts/test_simulator.py`)
+- [x] Create read-only SQL invariant audit (`scripts/sql/verify-dispatch-invariants.sql`) and `scripts/check_contracts.py` (15/15 endpoints)
+- [x] Run `.\mvnw.cmd -B clean verify` (`41` unit + `58` ITs = `99/99` passed) and `5/5` simulator unit tests
+- [x] Execute `check_contracts.py`, `smoke`, `saturation` (clean), `standard` (200/200), and `evaluation` (300/300 / 120s) — all `PASS`, `db_audit=PASS`, `0` errors
+- [x] Fix official `M1`–`M7`/`G1`/`G2`/`Bonus` mapping in `README.md`/`TASKS.md`, write `docs/PERFORMANCE.md`, and extend `.github/workflows/ci.yml` with isolated smoke/contract job
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

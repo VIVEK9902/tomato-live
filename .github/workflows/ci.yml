@@ -48,3 +48,45 @@ jobs:
 
       - name: Validate Docker image build
         run: docker build --tag tomato-live:ci .
+
+      - name: Set up Python for simulator verification
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install simulator dependencies and run unit tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r scripts/requirements-simulator.txt
+          python scripts/test_simulator.py -v
+          python scripts/simulate.py --help > /dev/null
+
+      - name: Run isolated smoke simulation and API contract regression
+        env:
+          PERF_IMAGE: tomato-live:ci
+        run: |
+          set -euo pipefail
+          PERF_DB_PASSWORD="$(openssl rand -hex 16)"
+          PERF_JWT_SECRET="$(openssl rand -base64 32)"
+          PERF_WEBHOOK_SECRET="$(openssl rand -hex 24)"
+          export PERF_DB_PASSWORD PERF_JWT_SECRET PERF_WEBHOOK_SECRET PAYMENT_WEBHOOK_SECRET="$PERF_WEBHOOK_SECRET"
+          trap 'docker compose -f docker-compose.perf.yml down -v' EXIT
+          docker compose -f docker-compose.perf.yml config --quiet
+          docker compose -f docker-compose.perf.yml up -d
+          for i in $(seq 1 30); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' tomato-live-perf-backend 2>/dev/null || true)"
+            if [ "$status" = "healthy" ]; then break; fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' tomato-live-perf-backend)" = "healthy"
+          python scripts/check_contracts.py --base-url http://127.0.0.1:19090
+          # Reset disposable CI perf stack so the smoke simulation starts with zero leftover actors
+          docker compose -f docker-compose.perf.yml down -v
+          docker compose -f docker-compose.perf.yml up -d
+          for i in $(seq 1 30); do
+            status="$(docker inspect -f '{{.State.Health.Status}}' tomato-live-perf-backend 2>/dev/null || true)"
+            if [ "$status" = "healthy" ]; then break; fi
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' tomato-live-perf-backend)" = "healthy"
+          python scripts/simulate.py --profile smoke --base-url http://127.0.0.1:19090 --audit-pg-container tomato-live-perf-postgres --run-id ci-smoke
