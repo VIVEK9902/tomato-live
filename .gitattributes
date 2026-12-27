@@ -3,6 +3,7 @@
 
 # Shell scripts and Maven Linux wrapper must use LF
 *.sh text eol=lf
+*.lua text eol=lf
 mvnw text eol=lf
 backend/mvnw text eol=lf
 Dockerfile text eol=lf

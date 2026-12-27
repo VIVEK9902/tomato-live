@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 # ---- Stage 1: Build executable JAR with Maven Wrapper & Java 21 JDK ----
 FROM eclipse-temurin:21-jdk-alpine AS build
 WORKDIR /workspace/backend
