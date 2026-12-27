@@ -11,28 +11,38 @@ import com.tomato.live.evaluation.dto.EvalActorsRequest;
 import com.tomato.live.evaluation.dto.EvalActorsResponse;
 import com.tomato.live.evaluation.dto.EvalActorsResponse.RiderActorResponse;
 import com.tomato.live.evaluation.dto.EvalActorsResponse.SimpleActorResponse;
+import com.tomato.live.rider.store.RiderLocationStore;
+import com.tomato.live.rider.store.RiderLocationStore.RiderSeedLocation;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Service
 @EnableConfigurationProperties(EvalProperties.class)
 public class EvalActorsService {
 
+    private static final double GOLDEN_ANGLE_RAD = Math.PI * (3.0 - Math.sqrt(5.0));
+    private static final double RIDER_SEED_MAX_OFFSET_DEG = 0.012; // ~1.3 km around requested center
+
     private final EvalProperties evalProperties;
     private final ActorProvisioningService actorProvisioningService;
     private final JwtTokenService jwtTokenService;
+    private final RiderLocationStore riderLocationStore;
 
     public EvalActorsService(
             EvalProperties evalProperties,
             ActorProvisioningService actorProvisioningService,
-            JwtTokenService jwtTokenService
+            JwtTokenService jwtTokenService,
+            RiderLocationStore riderLocationStore
     ) {
         this.evalProperties = evalProperties;
         this.actorProvisioningService = actorProvisioningService;
         this.jwtTokenService = jwtTokenService;
+        this.riderLocationStore = riderLocationStore;
     }
 
     public EvalActorsResponse provision(EvalActorsRequest request) {
@@ -42,6 +52,8 @@ public class EvalActorsService {
 
         validateLimitsAndCoordinates(request);
 
+        // Commits PostgreSQL actors/profiles first; Redis seeding runs strictly AFTER commit
+        // so locations never point to uncommitted/missing actor records.
         ProvisionedBatch batch = actorProvisioningService.provisionEvaluationBatch(
                 request.riders(),
                 request.restaurants(),
@@ -50,6 +62,8 @@ public class EvalActorsService {
                 request.near().lng(),
                 request.rider_capacity()
         );
+
+        seedInitialRiderLocations(batch.riders(), request.near().lat(), request.near().lng());
 
         List<RiderActorResponse> riders = batch.riders().stream()
                 .map(this::toRiderResponse)
@@ -64,8 +78,32 @@ public class EvalActorsService {
         return new EvalActorsResponse(riders, restaurants, customers);
     }
 
+    private void seedInitialRiderLocations(List<ProvisionedActor> riders, double centerLat, double centerLng) {
+        if (riders.isEmpty()) {
+            return;
+        }
+        double baseAngle = ThreadLocalRandom.current().nextDouble(0.0, 2.0 * Math.PI);
+        double cosLat = Math.max(0.2, Math.cos(Math.toRadians(centerLat)));
+        List<RiderSeedLocation> seedLocations = new ArrayList<>(riders.size());
+
+        for (int i = 0; i < riders.size(); i++) {
+            double radiusFraction = Math.sqrt((i + 0.5) / riders.size());
+            double radius = RIDER_SEED_MAX_OFFSET_DEG * radiusFraction;
+            double angle = baseAngle + (i * GOLDEN_ANGLE_RAD);
+            double lat = GeoValidation.clampRedisGeoLatitude(centerLat + radius * Math.sin(angle));
+            double lng = GeoValidation.normalizeLongitude(centerLng + (radius * Math.cos(angle)) / cosLat);
+            seedLocations.add(new RiderSeedLocation(
+                    riders.get(i).id(),
+                    GeoValidation.toCoordinate(lat).doubleValue(),
+                    GeoValidation.toCoordinate(lng).doubleValue()
+            ));
+        }
+
+        riderLocationStore.seedLocations(seedLocations);
+    }
+
     private void validateLimitsAndCoordinates(EvalActorsRequest request) {
-        GeoValidation.requireValidCoordinates(request.near().lat(), request.near().lng());
+        GeoValidation.requireValidRedisGeoCoordinates(request.near().lat(), request.near().lng());
 
         if (request.riders() > evalProperties.maxRiders()) {
             throw new ApiException(

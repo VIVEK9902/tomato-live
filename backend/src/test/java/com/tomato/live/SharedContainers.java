@@ -42,7 +42,30 @@ public final class SharedContainers {
     }
 
     public static void resetDatabase(JdbcTemplate jdbcTemplate) {
+        // Safety guard: refuse to truncate unless connected to this disposable Testcontainers database.
+        String actualUrl = jdbcTemplate.execute((java.sql.Connection conn) -> conn.getMetaData().getURL());
+        String expectedBase = POSTGRES.getJdbcUrl();
+        if (actualUrl == null || !actualUrl.startsWith(expectedBase.split("\\?")[0])) {
+            throw new IllegalStateException("Refusing to truncate non-Testcontainers database!");
+        }
         jdbcTemplate.execute("TRUNCATE TABLE actors CASCADE");
+    }
+
+    public static void resetRedis(org.springframework.data.redis.core.StringRedisTemplate redisTemplate) {
+        // Safety guard: refuse to flush unless connected to this disposable Testcontainers Redis instance.
+        var factory = redisTemplate.getConnectionFactory();
+        if (factory instanceof org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory lcf) {
+            int expectedPort = REDIS.getMappedPort(6379);
+            if (lcf.getPort() != expectedPort) {
+                throw new IllegalStateException("Refusing to flush non-Testcontainers Redis port " + lcf.getPort());
+            }
+        } else {
+            throw new IllegalStateException("Unexpected RedisConnectionFactory type");
+        }
+        redisTemplate.execute((org.springframework.data.redis.core.RedisCallback<Void>) conn -> {
+            conn.serverCommands().flushDb();
+            return null;
+        });
     }
 
     public static String testJwtSecret() {

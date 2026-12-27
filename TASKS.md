@@ -6,8 +6,8 @@
 | 02 | Dockerfile, GitHub Actions CI, public hosting smoke test | Mandatory | In Progress | Local Docker & CI passed ([run 51973434305](https://github.com/VIVEK9902/tomato-live/actions/runs/51973434305)); Railway pending |
 | 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Done (Local + CI) | Pushed `118212f`; CI passed ([run 51987706532](https://github.com/VIVEK9902/tomato-live/actions/runs/51987706532)) |
 | 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Done (Local) | Pushed `1deda9a`; CI [52061145195](https://github.com/VIVEK9902/tomato-live/actions/runs/52061145195) failed on test cleanup FK ordering — fixed in Phase 05 |
-| 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Done (Local) | `V4`, verifier, `send-payment.py`, 20 unit + 21 ITs, 14-step Docker E2E passed; push/CI next |
-| 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Pending | — |
+| 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Done (Local + CI) | Pushed `947afb1`; CI passed ([run 52062642690](https://github.com/VIVEK9902/tomato-live/actions/runs/52062642690), 0 warnings) |
+| 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Done (Local) | Lua scripts, `POST /api/riders/{id}/location`, eval seeding, 22 unit + 27 ITs, 600-ping workload; push/CI next |
 | 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Pending | — |
 | 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Pending | — |
 | 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Pending | — |
@@ -65,4 +65,14 @@
 - [x] Fix cross-test FK cleanup ordering with `SharedContainers.resetDatabase` (`TRUNCATE TABLE actors CASCADE`) and add `WebhookSignatureVerifierTest` + `PaymentWebhookIT` (incl. 20-thread replay race, cancel/accept races)
 - [x] Run `.\mvnw.cmd -B clean verify` (`20` unit + `21` Testcontainers ITs passed)
 - [x] Rebuild Docker image (`tomato-live:local`), confirm `V1`–`V4`, and execute full 14-step E2E HTTP workflow incl. restart persistence
+- [x] Commit, push to `origin main` (`947afb1`), and verify GitHub Actions CI run ([52062642690](https://github.com/VIVEK9902/tomato-live/actions/runs/52062642690), `success`, 0 warnings)
+
+## Phase 06 Checklist
+- [x] Confirm `SharedContainers.resetDatabase` is test-only and add JDBC URL + Redis port safety guards
+- [x] Add Web Mercator validation (`GeoValidation.requireValidRedisGeoCoordinates`) and atomic Lua scripts (`update_rider_location.lua`, `cleanup_stale_rider.lua`)
+- [x] Implement `com.tomato.live.rider.*` (`RiderLocationController`, `RiderLocationService`, `RedisRiderLocationStore`, `RiderPresenceCleanup`, `RiderLocationUpdatedEvent`)
+- [x] Wire post-commit pipelined Redis GEO seeding into `EvalActorsService` (exact contract preserved, `503` + best-effort cleanup on Redis failure)
+- [x] Add `GeoValidationTest` and `RiderLocationIT` (auth, lng/lat order, adaptive search past 30 stale riders, 60s boundary, cleanup race, 100-rider seeding, real connection-refused `503`, recovery)
+- [x] Run `.\mvnw.cmd -B clean verify` (`22` unit + `27` Testcontainers ITs passed)
+- [x] Rebuild Docker, verify HTTP/OpenAPI, run 100-rider / 600-ping / 30s workload (`600/600` OK, `p50=59.04ms`, `p95=110.50ms`, `geo_cardinality=100`), verify live sweep & recovery
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

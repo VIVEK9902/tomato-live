@@ -12,6 +12,9 @@ public final class GeoValidation {
     public static final double MAX_LATITUDE = 90.0;
     public static final double MIN_LONGITUDE = -180.0;
     public static final double MAX_LONGITUDE = 180.0;
+    // Redis GEO uses Web Mercator projection bounds for latitude.
+    public static final double REDIS_GEO_MIN_LATITUDE = -85.05112878;
+    public static final double REDIS_GEO_MAX_LATITUDE = 85.05112878;
 
     private GeoValidation() {
     }
@@ -31,6 +34,29 @@ public final class GeoValidation {
                     "Longitude must be a finite number between -180 and 180"
             );
         }
+    }
+
+    public static void requireValidRedisGeoCoordinates(Double lat, Double lng) {
+        if (lat == null || !Double.isFinite(lat)
+                || lat < REDIS_GEO_MIN_LATITUDE || lat > REDIS_GEO_MAX_LATITUDE) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_LOCATION",
+                    "Latitude must be a finite number between -85.05112878 and 85.05112878"
+            );
+        }
+        if (lng == null || !Double.isFinite(lng)
+                || lng < MIN_LONGITUDE || lng > MAX_LONGITUDE) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_LOCATION",
+                    "Longitude must be a finite number between -180 and 180"
+            );
+        }
+    }
+
+    public static double clampRedisGeoLatitude(double lat) {
+        return Math.max(-85.0, Math.min(85.0, lat));
     }
 
     public static BigDecimal toCoordinate(double value) {

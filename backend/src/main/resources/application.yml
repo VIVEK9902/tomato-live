@@ -86,6 +86,13 @@ tomato:
     search-radius-km: ${DISPATCH_SEARCH_RADIUS_KM:5.0}
     rider-offline-seconds: ${RIDER_OFFLINE_SECONDS:60}
     offer-ttl-seconds: ${OFFER_TTL_SECONDS:30}
+  rider:
+    offline-threshold-seconds: ${RIDER_OFFLINE_SECONDS:60}
+    cleanup-interval-ms: ${RIDER_CLEANUP_INTERVAL_MS:10000}
+    cleanup-batch-size: ${RIDER_CLEANUP_BATCH_SIZE:200}
+    default-search-radius-km: ${DISPATCH_SEARCH_RADIUS_KM:5.0}
+    snapshot-ttl-seconds: ${RIDER_SNAPSHOT_TTL_SECONDS:180}
+    cleanup-enabled: ${RIDER_CLEANUP_ENABLED:true}
   ai:
     gemini-model: ${GEMINI_MODEL:}
     gemini-api-key: ${GEMINI_API_KEY:}

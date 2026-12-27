@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phases 01–05 are implemented and locally verified (CI green through Phase 03; Phase 04 CI FK cleanup ordering defect fixed in Phase 05). Redis GEO (Phase 06), dispatch worker (Phases 07–08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
+> **Status:** Phases 01–06 are implemented and locally verified (CI green through Phase 05). Dispatch worker (Phases 07–08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
 
 ## System Overview
 
@@ -73,7 +73,29 @@ sequenceDiagram
     API-->>P: 200 {"received":true,"order_id":"...","payment_status":"PAID"}
 ```
 
-## Target Data Model Outline (Phases 06–08)
+## Implemented in Phase 06 (Rider Locations, Redis GEO & Offline Detection)
+- **Redis key model (`RedisRiderLocationStore`, UTF-8 `StringRedisTemplate`):**
+  - `tomato:riders:geo` — GEO index (`member = rider UUID`, **longitude first, latitude second** in `GEOADD`/`GEOSEARCH`).
+  - `tomato:riders:last_seen` — ZSET (`member = rider UUID`, score = authoritative Redis `TIME` epoch milliseconds).
+  - `tomato:rider:{id}:location` — Hash (`lat`, `lng`, `updated_at_ms`) with bounded TTL (`RIDER_SNAPSHOT_TTL_SECONDS`, default `180s`).
+- **Atomic single-round-trip Lua scripts (`backend/src/main/resources/redis/`):**
+  - `update_rider_location.lua` validates Web Mercator bounds (`lat ∈ [-85.05112878, 85.05112878]`, `lng ∈ [-180, 180]`), reads Redis `TIME`, refuses to regress a strictly newer timestamp, and executes `GEOADD` + `ZADD` + `HSET` + `EXPIRE` atomically.
+  - `cleanup_stale_rider.lua` recomputes `TIME - ZSCORE >= threshold_ms` inside Lua before removing `GEO`, `last_seen`, and snapshot keys, preventing races when a fresh ping arrives mid-sweep and keeping multi-instance cleanup safe.
+- **SQL vs Redis path:** The location write path executes **zero** PostgreSQL `INSERT`/`UPDATE` statements. JWT authentication (`JwtRoleAuthenticationConverter`) still performs one PK `SELECT` on `actors` per request to enforce immediate deactivation (`is_active = false`), separate from `online`/`offline` presence.
+- **Offline detection & adaptive search:** Online iff `now_ms - last_seen_ms < 60000`. Enforced at query time (not only on sweep). `findNearbyOnlineRiders` runs `GEOSEARCH ... ASC COUNT <n> WITHDIST WITHCOORD` (never `COUNT ANY`), batches `ZSCORE` + `EXISTS` in one pipeline, filters offline/missing-snapshot riders, breaks distance ties deterministically by `riderId`, and doubles `n` (up to `1000`) when nearer riders are stale.
+- **Evaluation seeding & future hooks:** `EvalActorsService` seeds riders into Redis GEO strictly **after** the PostgreSQL transaction commits (pipelined Lua calls, best-effort cleanup + `503 LOCATION_STORE_UNAVAILABLE` on failure). `RiderLocationService.recordLocation` publishes in-process `RiderLocationUpdatedEvent` only after successful Redis storage (Phase 09 SSE hook). Recovery after a Redis restart requires no migration — riders reappear on their next valid ping.
+
+```mermaid
+flowchart LR
+    R["Rider App (5s ping)"] --> API["POST /api/riders/{id}/location"]
+    API --> AUTH["JWT + actors PK SELECT (is_active)"]
+    AUTH --> LUA["Redis Lua (atomic GEOADD + ZADD + HSET + EXPIRE via TIME)"]
+    LUA --> EVT["RiderLocationUpdatedEvent (Phase 09 SSE hook)"]
+    DISP["Future Dispatch Worker (Phase 07)"] --> SEARCH["GEOSEARCH ASC + Pipelined ZSCORE/EXISTS (adaptive expansion)"]
+    SWEEP["RiderPresenceCleanup (10s batch)"] --> CLUA["cleanup_stale_rider.lua (re-check TIME)"]
+```
+
+## Target Data Model Outline (Phases 07–08)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.

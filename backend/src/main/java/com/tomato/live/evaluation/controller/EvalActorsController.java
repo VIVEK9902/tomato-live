@@ -32,7 +32,7 @@ public class EvalActorsController {
     @PostMapping("/actors")
     @Operation(
             summary = "Provision evaluation actors",
-            description = "Creates disposable synthetic riders, restaurants, and customers near the provided coordinates and returns scoped HS256 bearer JWTs. Enabled only when EVAL_ENABLED=true (returns 404 when disabled). Never provisions ADMIN actors. Note: initial rider Redis GEO presence seeding is added in Phase 06."
+            description = "Creates disposable synthetic riders, restaurants, and customers near the provided coordinates, seeds rider initial presence in Redis GEO after PostgreSQL commit, and returns scoped HS256 bearer JWTs. Enabled only when EVAL_ENABLED=true (returns 404 when disabled). Never provisions ADMIN actors."
     )
     @SecurityRequirements
     @ApiResponses({

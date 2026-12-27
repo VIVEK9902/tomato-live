@@ -55,8 +55,10 @@ Set these under **Variables** in the Railway dashboard (using placeholders below
 | `JWT_TTL_SECONDS` | `86400` | Issued actor token lifetime (seconds) |
 | `PAYMENT_WEBHOOK_SECRET` | `<exact evaluator secret>` | **Required** at startup (must be distinct from `JWT_SECRET`). Set privately in Railway Variables only — never commit or paste in chat |
 | `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay timestamp skew tolerance (seconds, max `3600`) |
-| `DISPATCH_SEARCH_RADIUS_KM` | `5.0` | Phase 06+ |
-| `RIDER_OFFLINE_SECONDS` | `60` | Phase 06+ |
+| `DISPATCH_SEARCH_RADIUS_KM` | `5.0` | Rider GEO search radius default (Phase 06+) |
+| `RIDER_OFFLINE_SECONDS` | `60` | Rider silence cutoff in seconds (`>=60s` offline) |
+| `RIDER_CLEANUP_INTERVAL_MS` / `RIDER_CLEANUP_BATCH_SIZE` | `10000` / `200` | Bounded stale GEO cleanup sweep cadence & batch size |
+| `RIDER_SNAPSHOT_TTL_SECONDS` / `RIDER_CLEANUP_ENABLED` | `180` / `true` | Snapshot hash TTL and cleanup toggle |
 | `OFFER_TTL_SECONDS` | `30` | Phase 07+ |
 | `SSE_ASYNC_TIMEOUT_MS` | `120000` | Phase 09+ |
 | `GEMINI_MODEL` | `<model-id>` | Phase 10+ |

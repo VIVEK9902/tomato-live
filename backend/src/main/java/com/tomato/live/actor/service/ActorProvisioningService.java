@@ -18,9 +18,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Transactional batch actor provisioning.
- * Note: Initial rider coordinate seeding into Redis GEO is intentionally deferred to Phase 06;
- * the generated rider UUIDs are returned here so Phase 06 can seed presence after commit
- * without changing the POST /api/eval/actors contract.
+ * Returns generated rider UUIDs so EvalActorsService can seed Redis GEO presence
+ * strictly after the PostgreSQL transaction commits.
  */
 @Service
 public class ActorProvisioningService {
