@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phases 01–08 are implemented and locally verified (CI green through Phase 07). SSE tracking (Phase 09), AI support (Phase 10), full 100-rider/300-order simulator (Phase 11), and cloud provisioning remain planned/pending.
+> **Status:** Phases 01–09 are implemented and locally verified (CI green through Phase 08, [run 52079972769](https://github.com/VIVEK9902/tomato-live/actions/runs/52079972769)). AI support (Phase 10), full 100-rider/300-order simulator (Phase 11), and cloud provisioning remain planned/pending.
 
 ## System Overview
 
@@ -107,7 +107,30 @@ flowchart LR
 - **Pickup, delivery & cancellation (`OrderService`):** `READY → PICKED_UP` requires an active `rider_assignments` row matching the JWT rider (`released_at IS NULL`). `PICKED_UP → DELIVERED` and pre-pickup `CANCELLED` lock `order → dispatch_job → rider_profile`, release `rider_assignments` exactly once (`WHERE released_at IS NULL`), keep historical `assigned_rider_id` on delivered orders, and emit `OrderStatusChangedEvent` strictly via `TransactionSynchronization.afterCommit`.
 - **Database uniqueness guarantees:** `dispatch_jobs` PK (`order_id`), `rider_offers` partial unique indexes (`uq_pending_offer_per_order`, `uq_accepted_offer_per_order`), `rider_assignments` PK (`order_id`) + `UNIQUE (offer_id)` + composite FK `(offer_id, order_id, rider_id)`.
 
-## Target Data Model Outline (Phases 09–10)
+## Implemented in Phase 09 (Real-Time SSE Tracking & Dynamic ETA)
+- **Tracking module (`com.tomato.live.tracking`):** Single-deployable Spring MVC `SseEmitter` architecture (no WebFlux, WebSocket, Kafka, or RabbitMQ).
+  - `GET /api/orders/{id}/track` (`produces = text/event-stream`): Authorizes `CUSTOMER` ownership strictly **before** setting `Cache-Control: no-cache, no-transform` / `X-Accel-Buffering: no` and **before** attaching the `SseEmitter` (preventing concurrent Tomcat `MimeHeaders` mutation between request and background delivery threads).
+  - `GlobalExceptionHandler` writes JSON error envelopes directly to `HttpServletResponse` when clients send `Accept: text/event-stream` without `application/json`, ensuring `403 FORBIDDEN` and `404 ORDER_NOT_FOUND` never degrade into `406`/`500`. Client disconnects (`AsyncRequestNotUsableException`, `AsyncRequestTimeoutException`, committed-response `IOException`) log quietly at `DEBUG`.
+- **Race-safe single-instance registry (`TrackingSubscriptionRegistry`):** Indexes `subscribersByOrder`, `ordersByRider`, and `orderStates` with bounded limits (`SSE_MAX_SUBSCRIBERS_TOTAL`, `SSE_MAX_SUBSCRIBERS_PER_ORDER`). Registers subscribers in an `initializing` state while buffering concurrent events before attaching the authoritative initial snapshot. Serializes outbound writes per subscriber on a bounded `trackingDeliveryExecutor` (`ArrayBlockingQueue`), coalescing redundant `location` pings while never dropping lifecycle or terminal events. Enforces monotonic `order_version` and `location` timestamps, idempotent cleanup keyed by `subscriptionId`, and strict isolation across multiple browser tabs per order and multiple orders per rider.
+- **Event integration (`TrackingEventListener`):** Plain `@EventListener` (not `@TransactionalEventListener`) matching existing post-commit publication timings for `OrderAssignedEvent`, `OrderStatusChangedEvent`, and `RiderLocationUpdatedEvent`. Location pings perform **zero SQL queries** when the rider has no actively tracked orders.
+- **Shared dynamic ETA (`EtaService` + `GeoDistanceCalculator`):** Great-circle Haversine distance × road-distance factor (`ETA_ROAD_DISTANCE_FACTOR`, default `1.25`) at assumed average speed (`ETA_AVERAGE_SPEED_KMPH`, default `25.0`), plus pickup handling allowance (`ETA_PICKUP_HANDLING_SECONDS`, default `90`) on `READY` orders only (dropped on `PICKED_UP`). Explicitly handles all 9 states (`PLACED`, `ACCEPTED`, `CANCELLED`, `DELIVERED`, `READY` unassigned/assigned/offline/unavailable, `PICKED_UP` online/offline/unavailable). Never fabricates coordinates or ETAs when Redis is unavailable or stale. Reused by both SSE tracking and `GET /api/orders/{id}`.
+- **Reconciliation & heartbeats (`TrackingHeartbeatScheduler`):** Sends `: heartbeat` comments every `15s` (detecting dropped sockets and keeping proxy connections alive). Reconciles every `10s`: closes streams whose JWT expired or whose customer was deactivated (batched `ActorRepository.findActiveActorIds`), and emits `rider_offline` exactly once per online→offline transition (recovering with `rider_online` on the next fresh ping). Terminal orders (`DELIVERED`, `CANCELLED`) omit live `rider_location` (both live and on reconnect) and complete the stream cleanly.
+- **Single-instance limitation:** Horizontal scaling across multiple backend replicas would require cross-instance fan-out (e.g., Redis Pub/Sub or PostgreSQL `LISTEN/NOTIFY`) before running more than one API instance.
+
+```mermaid
+flowchart LR
+    RL["Rider Location API\nPOST /api/riders/{id}/location"] --> REDIS[("Redis GEO\n+ 60s Freshness")]
+    REDIS --> EVT["RiderLocationUpdatedEvent\n(after Redis Lua)"]
+    ORD["Order / Assignment TX\n(afterCommit events)"] --> HUB["TrackingService\n+ TrackingEventListener"]
+    EVT --> HUB
+    HUB --> ETA["EtaService\n(Haversine x 1.25 / 25 km/h)"]
+    HUB --> REG["TrackingSubscriptionRegistry\n(single-instance, bounded pool)"]
+    ETA --> REG
+    REG --> SSE["GET /api/orders/{id}/track\n(SseEmitter, 30m timeout, 15s heartbeat)"]
+    SSE --> CUST["Owning Customer"]
+```
+
+## Target Data Model Outline (Phase 10)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.

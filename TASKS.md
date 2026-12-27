@@ -9,8 +9,8 @@
 | 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Done (Local + CI) | Pushed `947afb1`; CI passed ([run 52062642690](https://github.com/VIVEK9902/tomato-live/actions/runs/52062642690), 0 warnings) |
 | 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Done (Local + CI) | Pushed `a73383f` + fix `4fb25e3`; CI passed ([run 52065162729](https://github.com/VIVEK9902/tomato-live/actions/runs/52065162729), 0 warnings) |
 | 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Done (Local + CI) | Pushed `f8e793f`; CI passed ([run 52078605784](https://github.com/VIVEK9902/tomato-live/actions/runs/52078605784)) |
-| 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Done (Local) | 12 races, 22 unit + 41 ITs, 18-step E2E, real 30s timeout, 60-order workload; push/CI next |
-| 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Pending | — |
+| 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Done (Local + CI) | Pushed `2a8fe52`; CI passed ([run 52079972769](https://github.com/VIVEK9902/tomato-live/actions/runs/52079972769), 0 warnings) |
+| 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Done (Local) | `32` unit + `51` ITs, 20-step E2E, `24/24` streams past `120s`, `0` errors; push/CI next |
 | 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report | Mandatory | Pending | — |
 | 11 | Race tests, simulator (200/300 order profiles), contract regression | Mandatory | Pending | — |
 | 12 | Atomic Redis rate limiting + optional minimal demo UI | Optional | Pending | Skip if time is tight |
@@ -92,4 +92,13 @@
 - [x] Add `DispatchConcurrencyIT` (all 12 critical concurrency race scenarios) and update `OrderIT` to use real offer/assignment fixtures
 - [x] Run `.\mvnw.cmd -B clean verify` (`22` unit + `41` Testcontainers ITs passed)
 - [x] Rebuild Docker, verify 18-step E2E + restart, real 30s timeout (`30.52s` re-offer, `409 OFFER_EXPIRED`), and 20-rider/60-order workload (`60/60`, `0` duplicates, `0` cap violations)
+- [x] Commit, push to `origin main` (`2a8fe52`), and verify GitHub Actions CI run ([52079972769](https://github.com/VIVEK9902/tomato-live/actions/runs/52079972769), `success`, 0 warnings)
+
+## Phase 09 Checklist
+- [x] Implement `com.tomato.live.tracking.*` (`TrackingController`, `TrackingService`, `TrackingSnapshotService`, `TrackingSubscriptionRegistry`, `TrackingEventListener`, `TrackingHeartbeatScheduler`, `EtaService`, `GeoDistanceCalculator`, `TrackingProperties`, `TrackingConfig`)
+- [x] Add batched `ActorRepository.findActiveActorIds`, optional ETA fields on `GET /api/orders/{id}`, and `SSE_*`/`ETA_*` env wiring (`SSE_ASYNC_TIMEOUT_MS=1800000`)
+- [x] Fix `GlobalExceptionHandler` JSON error responses for `Accept: text/event-stream`, quiet async disconnects, `TrackingSnapshotService` auto-unboxing NPE, and Tomcat `MimeHeaders` header-ordering race
+- [x] Add `EtaServiceTest` (5), `TrackingSubscriptionRegistryTest` (5), and real embedded-HTTP `TrackingSseIT` (10)
+- [x] Run `.\mvnw.cmd -B clean verify` (`32` unit + `51` Testcontainers ITs = `83/83` passed)
+- [x] Rebuild Docker image (`tomato-live:local`), verify OpenAPI (`GET /api/orders/{id}/track`, `bearerAuth`, `text/event-stream`), run 20-step E2E SSE demo (`ETA 822→646→540→270→0`, reconnect hides live location), and run `126.0s` sustained workload (`24/24` streams alive past `120s`, `12` cap-2 riders all carrying 2 orders, `600` events, `192` heartbeats, `avg=26.0ms`/`p95=37.9ms`, `0` Tomcat/HTTP/cap/auth errors)
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

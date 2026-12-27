@@ -21,6 +21,10 @@ import com.tomato.live.order.model.Order;
 import com.tomato.live.order.model.OrderStatus;
 import com.tomato.live.order.repository.OrderRepository;
 import com.tomato.live.order.repository.OrderRepository.IdempotencyRecord;
+import com.tomato.live.rider.model.RiderLocationSnapshot;
+import com.tomato.live.rider.service.RiderLocationService;
+import com.tomato.live.tracking.model.EtaResult;
+import com.tomato.live.tracking.service.EtaService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -30,7 +34,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -46,6 +52,8 @@ public class OrderService {
     private final DispatchJobRepository dispatchJobRepository;
     private final OfferRepository offerRepository;
     private final AssignmentRepository assignmentRepository;
+    private final RiderLocationService riderLocationService;
+    private final EtaService etaService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
 
@@ -57,6 +65,8 @@ public class OrderService {
             DispatchJobRepository dispatchJobRepository,
             OfferRepository offerRepository,
             AssignmentRepository assignmentRepository,
+            RiderLocationService riderLocationService,
+            EtaService etaService,
             ApplicationEventPublisher eventPublisher,
             ObjectMapper objectMapper
     ) {
@@ -67,6 +77,8 @@ public class OrderService {
         this.dispatchJobRepository = dispatchJobRepository;
         this.offerRepository = offerRepository;
         this.assignmentRepository = assignmentRepository;
+        this.riderLocationService = riderLocationService;
+        this.etaService = etaService;
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
     }
@@ -249,7 +261,20 @@ public class OrderService {
             // Return 404 to avoid leaking existence of other actors' orders.
             throw new ApiException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order not found");
         }
-        return OrderResponse.from(order);
+        EtaResult eta = computeEtaSafely(order);
+        return OrderResponse.fromWithEta(order, eta);
+    }
+
+    private EtaResult computeEtaSafely(Order order) {
+        if (order.assignedRiderId() == null || order.status().isTerminal()) {
+            return etaService.estimate(order, null, Instant.now(), false);
+        }
+        try {
+            Optional<RiderLocationSnapshot> loc = riderLocationService.getLatestRiderLocation(order.assignedRiderId());
+            return etaService.estimate(order, loc.orElse(null), Instant.now(), false);
+        } catch (ApiException ex) {
+            return etaService.estimate(order, null, Instant.now(), true);
+        }
     }
 
     @Transactional(readOnly = true)

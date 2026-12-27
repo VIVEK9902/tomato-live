@@ -194,6 +194,26 @@ public class ActorRepository {
         );
     }
 
+    public java.util.Set<UUID> findActiveActorIds(java.util.Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return java.util.Set.of();
+        }
+        UUID[] idArray = ids.stream().distinct().toArray(UUID[]::new);
+        java.util.Set<UUID> active = new java.util.HashSet<>();
+        jdbcTemplate.query(
+                con -> {
+                    var sqlArray = con.createArrayOf("uuid", idArray);
+                    var ps = con.prepareStatement("SELECT id FROM actors WHERE id = ANY (?) AND is_active = TRUE");
+                    ps.setArray(1, sqlArray);
+                    return ps;
+                },
+                rs -> {
+                    active.add(rs.getObject("id", UUID.class));
+                }
+        );
+        return active;
+    }
+
     public Optional<GeoPoint> findCustomerDefaultLocation(UUID customerId) {
         List<GeoPoint> results = jdbcTemplate.query(
                 """

@@ -1,6 +1,8 @@
 package com.tomato.live.order.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.tomato.live.order.model.Order;
+import com.tomato.live.tracking.model.EtaResult;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
@@ -36,9 +38,21 @@ public record OrderResponse(
         Instant delivered_at,
         Instant cancelled_at,
         String cancellation_reason,
-        long version
+        long version,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Long eta_seconds,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Boolean eta_available,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Instant estimated_delivery_at,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        String eta_unavailable_reason
 ) {
     public static OrderResponse from(Order order) {
+        return fromWithEta(order, null);
+    }
+
+    public static OrderResponse fromWithEta(Order order, EtaResult eta) {
         return new OrderResponse(
                 order.id().toString(),
                 order.status().name(),
@@ -58,7 +72,11 @@ public record OrderResponse(
                 order.deliveredAt(),
                 order.cancelledAt(),
                 order.cancellationReason(),
-                order.version()
+                order.version(),
+                eta == null ? null : eta.etaSeconds(),
+                eta == null ? null : eta.etaAvailable(),
+                eta == null ? null : eta.estimatedDeliveryAt(),
+                eta == null ? null : eta.unavailableReason()
         );
     }
 }

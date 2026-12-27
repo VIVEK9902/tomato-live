@@ -63,7 +63,11 @@ Set these under **Variables** in the Railway dashboard (using placeholders below
 | `DISPATCH_WORKER_THREADS` / `DISPATCH_LEASE_SECONDS` | `4` / `10` | Bounded worker pool & recoverable claim lease |
 | `DISPATCH_BACKOFF_MIN_MS` / `DISPATCH_BACKOFF_MAX_MS` / `DISPATCH_ROUND_COOLDOWN_MS` | `1000` / `15000` / `5000` | Capped retry backoff and round cooldown |
 | `OFFER_TTL_SECONDS` | `30` | Hard offer acceptance deadline (PostgreSQL `clock_timestamp()`) |
-| `SSE_ASYNC_TIMEOUT_MS` | `120000` | Phase 09+ |
+| `SSE_ASYNC_TIMEOUT_MS` | `1800000` | Max SSE stream lifetime in ms (30 min; bounded by remaining JWT lifetime) |
+| `SSE_HEARTBEAT_INTERVAL_MS` / `SSE_RECONCILE_INTERVAL_MS` | `15000` / `10000` | SSE `: heartbeat` comment interval and offline/JWT/deactivation sweep (ms) |
+| `SSE_MAX_SUBSCRIBERS_TOTAL` / `SSE_MAX_SUBSCRIBERS_PER_ORDER` | `1000` / `10` | Bounded registry limits (`503` / `429` when exceeded) |
+| `SSE_DELIVERY_THREADS` / `SSE_DELIVERY_QUEUE_CAPACITY` | `4` / `256` | Bounded outbound SSE delivery executor |
+| `ETA_AVERAGE_SPEED_KMPH` / `ETA_ROAD_DISTANCE_FACTOR` / `ETA_PICKUP_HANDLING_SECONDS` | `25.0` / `1.25` / `90` | Shared Haversine ETA model parameters |
 | `GEMINI_MODEL` | `<model-id>` | Phase 10+ |
 | `GEMINI_API_KEY` | `<api-key>` | Phase 10+ |
 
@@ -96,6 +100,10 @@ Confirm:
 - **PostgreSQL connection refused or URL error:** Check that `SPRING_DATASOURCE_URL` starts with `jdbc:postgresql://` and uses Railway private variables (`PGHOST`, `PGPORT`, `PGDATABASE`).
 - **Redis auth or TLS failure:** Verify `REDIS_URL` uses `${{Redis.REDIS_URL}}` (including credentials) and `rediss://` if your provider enforces TLS.
 - **Healthcheck timeout:** Confirm the app binds `0.0.0.0:${PORT}` and that both Postgres and Redis services are running inside the same project network.
+- **SSE live tracking demo (`GET /api/orders/{id}/track`, Phase 09):** The endpoint emits `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no` to disable proxy/Nginx buffering. Note that SSE subscriptions live in-process (single-instance deployment); multi-replica scaling requires cross-instance fan-out (e.g., Redis Pub/Sub).
+  ```powershell
+  curl.exe -N -H "Authorization: Bearer $env:CUSTOMER_JWT" -H "Accept: text/event-stream" "$BASE/api/orders/<ORDER_UUID>/track"
+  ```
 - **Swagger redirect uses `http://` instead of `https://`:** Confirm `server.forward-headers-strategy: framework` is active (already configured in `application.yml`).
 
 ### 8. Cost, Sleep, and Availability Window Notes
