@@ -44,8 +44,12 @@ class TomatoLiveApplicationIT {
         byte[] keyBytes = new byte[32];
         new SecureRandom().nextBytes(keyBytes);
         String testSecret = Base64.getEncoder().encodeToString(keyBytes);
+        byte[] webhookBytes = new byte[24];
+        new SecureRandom().nextBytes(webhookBytes);
+        String webhookSecret = java.util.HexFormat.of().formatHex(webhookBytes);
         registry.add("spring.data.redis.url", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
         registry.add("tomato.security.jwt-secret", () -> testSecret);
+        registry.add("tomato.payments.webhook-secret", () -> webhookSecret);
     }
 
     @Autowired

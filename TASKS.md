@@ -5,8 +5,8 @@
 | 01 | Foundation, docs, Postgres/Redis Compose, Flyway, `/docs`, health, public repo | Mandatory | Done | Pushed `5c3cd91`; repo verified public |
 | 02 | Dockerfile, GitHub Actions CI, public hosting smoke test | Mandatory | In Progress | Local Docker & CI passed ([run 51973434305](https://github.com/VIVEK9902/tomato-live/actions/runs/51973434305)); Railway pending |
 | 03 | JWT auth, roles, ownership, `POST /api/eval/actors` | Mandatory | Done (Local + CI) | Pushed `118212f`; CI passed ([run 51987706532](https://github.com/VIVEK9902/tomato-live/actions/runs/51987706532)) |
-| 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Done (Local) | `V3`, idempotency, state machine, 20-thread race; 16 unit + 18 ITs passed; push next |
-| 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Pending | — |
+| 04 | Idempotent `POST /api/orders`, reads, state machine | Mandatory | Done (Local) | Pushed `1deda9a`; CI [52061145195](https://github.com/VIVEK9902/tomato-live/actions/runs/52061145195) failed on test cleanup FK ordering — fixed in Phase 05 |
+| 05 | Raw-body HMAC `POST /api/payments/webhook`, replay policy, paid gate | Mandatory | Done (Local) | `V4`, verifier, `send-payment.py`, 20 unit + 21 ITs, 14-step Docker E2E passed; push/CI next |
 | 06 | Redis GEO, 60s freshness window, distance search | Mandatory | Pending | — |
 | 07 | Durable `dispatch_jobs`, polling worker, 30s timed offers & retries | Mandatory | Pending | — |
 | 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Pending | — |
@@ -55,4 +55,14 @@
 - [x] Implement `POST /api/orders` (idempotent, `201`), `POST /api/orders/{id}/status` (`SELECT ... FOR UPDATE`), `GET /api/orders/{id}` (`404` for inaccessible), and paginated `GET /api/orders`
 - [x] Add `OrderStateMachineTest` (all 36 edge pairs + role/gate rules) and `OrderIT` (idempotency, 20-thread concurrent create, cancel-vs-accept race, lifecycle, pagination)
 - [x] Run `.\mvnw.cmd -B clean verify` (`16` unit + `18` Testcontainers ITs passed)
+- [x] Commit, push to `origin main` (`1deda9a`), and inspect CI run ([52061145195](https://github.com/VIVEK9902/tomato-live/actions/runs/52061145195) — failed due to `DELETE FROM actors` FK ordering on Linux; fixed in Phase 05 via `SharedContainers.resetDatabase`)
+
+## Phase 05 Checklist
+- [x] Add forward-only `V4__create_payment_events.sql` (`provider_event_id` unique + partial unique `payment.succeeded` index per order)
+- [x] Implement `PaymentProperties`, `PaymentConfig`, `WebhookSignatureVerifier` (constant-time raw-body HMAC-SHA256, ±300s tolerance, strict parsing), `PaymentRepository`, `PaymentWebhookService`, `PaymentWebhookController`, and DTOs
+- [x] Permit only `POST /api/payments/webhook` without JWT in `SecurityConfig` and document OpenAPI
+- [x] Create Python stdlib simulation helper `scripts/send-payment.py` (reads secret from env only)
+- [x] Fix cross-test FK cleanup ordering with `SharedContainers.resetDatabase` (`TRUNCATE TABLE actors CASCADE`) and add `WebhookSignatureVerifierTest` + `PaymentWebhookIT` (incl. 20-thread replay race, cancel/accept races)
+- [x] Run `.\mvnw.cmd -B clean verify` (`20` unit + `21` Testcontainers ITs passed)
+- [x] Rebuild Docker image (`tomato-live:local`), confirm `V1`–`V4`, and execute full 14-step E2E HTTP workflow incl. restart persistence
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

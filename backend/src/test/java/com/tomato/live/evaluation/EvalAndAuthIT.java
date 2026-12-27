@@ -89,7 +89,7 @@ class EvalAndAuthIT {
 
     @BeforeEach
     void cleanActors() {
-        jdbcTemplate.update("DELETE FROM actors");
+        SharedContainers.resetDatabase(jdbcTemplate);
     }
 
     @Test

@@ -68,7 +68,8 @@ public class SecurityConfig {
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         // Flag-gated inside EvalActorsService (returns 404 when EVAL_ENABLED=false).
                         .requestMatchers(HttpMethod.POST, "/api/eval/actors").permitAll()
-                        // Phase 05 will add POST /api/payments/webhook here (raw-body HMAC verified, no JWT).
+                        // Authenticated strictly by raw-body HMAC-SHA256 X-Signature (no bearer JWT).
+                        .requestMatchers(HttpMethod.POST, "/api/payments/webhook").permitAll()
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2

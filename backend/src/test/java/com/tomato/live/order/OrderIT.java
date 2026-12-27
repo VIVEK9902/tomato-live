@@ -44,7 +44,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = {"tomato.eval.enabled=true"})
+@SpringBootTest(properties = {
+        "tomato.eval.enabled=true",
+        "spring.datasource.hikari.connection-timeout=15000"
+})
 @AutoConfigureMockMvc
 class OrderIT {
 
@@ -89,10 +92,7 @@ class OrderIT {
 
     @BeforeEach
     void setUpFixtures() {
-        jdbcTemplate.update("DELETE FROM order_idempotency");
-        jdbcTemplate.update("DELETE FROM order_status_history");
-        jdbcTemplate.update("DELETE FROM orders");
-        jdbcTemplate.update("DELETE FROM actors");
+        SharedContainers.resetDatabase(jdbcTemplate);
 
         ProvisionedBatch batch = actorProvisioningService.provisionEvaluationBatch(2, 2, 2, 16.5062, 80.6480, 2);
         customerA = batch.customers().get(0);

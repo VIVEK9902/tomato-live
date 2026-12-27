@@ -1,6 +1,7 @@
 package com.tomato.live;
 
 import com.redis.testcontainers.RedisContainer;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -21,6 +22,7 @@ public final class SharedContainers {
             new RedisContainer(DockerImageName.parse("redis:7.4.2-alpine"));
 
     private static final String TEST_JWT_SECRET = generateBase64Secret();
+    private static final String TEST_WEBHOOK_SECRET = generateHexSecret();
 
     static {
         POSTGRES.start();
@@ -36,15 +38,30 @@ public final class SharedContainers {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.data.redis.url", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
         registry.add("tomato.security.jwt-secret", () -> TEST_JWT_SECRET);
+        registry.add("tomato.payments.webhook-secret", () -> TEST_WEBHOOK_SECRET);
+    }
+
+    public static void resetDatabase(JdbcTemplate jdbcTemplate) {
+        jdbcTemplate.execute("TRUNCATE TABLE actors CASCADE");
     }
 
     public static String testJwtSecret() {
         return TEST_JWT_SECRET;
     }
 
+    public static String testWebhookSecret() {
+        return TEST_WEBHOOK_SECRET;
+    }
+
     private static String generateBase64Secret() {
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    private static String generateHexSecret() {
+        byte[] bytes = new byte[24];
+        new SecureRandom().nextBytes(bytes);
+        return java.util.HexFormat.of().formatHex(bytes);
     }
 }

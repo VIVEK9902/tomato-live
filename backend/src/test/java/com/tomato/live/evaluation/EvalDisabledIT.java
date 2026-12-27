@@ -34,7 +34,7 @@ class EvalDisabledIT {
 
     @BeforeEach
     void cleanActors() {
-        jdbcTemplate.update("DELETE FROM actors");
+        SharedContainers.resetDatabase(jdbcTemplate);
     }
 
     @Test

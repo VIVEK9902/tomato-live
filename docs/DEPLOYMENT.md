@@ -53,8 +53,8 @@ Set these under **Variables** in the Railway dashboard (using placeholders below
 | `JWT_ISSUER` | `tomato-live` | JWT issuer claim |
 | `JWT_AUDIENCE` | `tomato-live-api` | JWT audience claim |
 | `JWT_TTL_SECONDS` | `86400` | Issued actor token lifetime (seconds) |
-| `PAYMENT_WEBHOOK_SECRET` | `<evaluator secret>` | Set privately in Phase 05+ only |
-| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay skew tolerance |
+| `PAYMENT_WEBHOOK_SECRET` | `<exact evaluator secret>` | **Required** at startup (must be distinct from `JWT_SECRET`). Set privately in Railway Variables only — never commit or paste in chat |
+| `PAYMENT_WEBHOOK_TOLERANCE_SECONDS` | `300` | Replay timestamp skew tolerance (seconds, max `3600`) |
 | `DISPATCH_SEARCH_RADIUS_KM` | `5.0` | Phase 06+ |
 | `RIDER_OFFLINE_SECONDS` | `60` | Phase 06+ |
 | `OFFER_TTL_SECONDS` | `30` | Phase 07+ |

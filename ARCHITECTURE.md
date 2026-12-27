@@ -1,6 +1,6 @@
 # Tomato Live — Architecture
 
-> **Status:** Phases 01–04 are implemented and locally verified (CI green through Phase 03). Payment webhooks (Phase 05), Redis GEO (Phase 06), dispatch worker (Phases 07–08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
+> **Status:** Phases 01–05 are implemented and locally verified (CI green through Phase 03; Phase 04 CI FK cleanup ordering defect fixed in Phase 05). Redis GEO (Phase 06), dispatch worker (Phases 07–08), SSE (Phase 09), AI support (Phase 10), and cloud provisioning remain planned/pending.
 
 ## System Overview
 
@@ -50,7 +50,30 @@ stateDiagram-v2
     CANCELLED --> [*]
 ```
 
-## Target Data Model Outline (Phases 05–08)
+## Implemented in Phase 05 (Signed Payment Webhook & Replay Protection)
+- **Flyway `V4__create_payment_events.sql`:** Adds `payment_events` (`provider_event_id` globally `UNIQUE`, partial unique index `uq_payment_events_one_success_per_order` on `order_id WHERE event_type = 'payment.succeeded'`, `payload_hash`, `amount`, `processed_at`). `orders.paid_at` remains the sole authoritative payment indicator for `OrderStateMachine`; raw headers and secrets are never persisted.
+- **Raw-body HMAC verification (`WebhookSignatureVerifier`):** Reads unchanged request bytes (`byte[]`) prior to JSON binding. Parses `X-Signature: t=<unix>,v1=<64-hex>` rejecting missing, duplicate, malformed, non-hex, overflow-prone, or out-of-window (`±300s`) timestamps. Computes `HMAC-SHA256(PAYMENT_WEBHOOK_SECRET, "<t>.<raw bytes>")` and compares with `MessageDigest.isEqual` (constant-time). Fails fast at startup if `PAYMENT_WEBHOOK_SECRET` is blank.
+- **Transactional processing (`PaymentWebhookService`):** Checks `provider_event_id` uniqueness, locks target `orders` row (`SELECT ... FOR UPDATE`), re-checks replay, checks `paid_at` (`409 ALREADY_PAID`), checks `CANCELLED` (`409 ORDER_CANCELLED`), validates exact `BigDecimal` amount match (`409 AMOUNT_MISMATCH` without inserting an event), inserts via `ON CONFLICT (provider_event_id) DO NOTHING`, and sets `orders.paid_at` while incrementing `version` and leaving `status = PLACED`. Payment-vs-accept and payment-vs-cancel races serialize cleanly on the `orders` row lock; automated refunds are out of scope.
+- **Security boundary:** `SecurityConfig` permits unauthenticated-by-JWT access **only** to `POST /api/payments/webhook`. `scripts/send-payment.py` (Python stdlib) signs exact serialized UTF-8 bytes from `PAYMENT_WEBHOOK_SECRET` env var without printing or accepting secrets on the CLI.
+
+```mermaid
+sequenceDiagram
+    participant P as Payment Provider / Script
+    participant API as PaymentWebhookController
+    participant V as WebhookSignatureVerifier
+    participant DB as PostgreSQL (TX)
+    P->>API: POST /api/payments/webhook (raw bytes + X-Signature)
+    API->>V: verify(X-Signature, raw bytes)
+    V-->>API: OK (constant-time HMAC + ±300s check) or 401
+    API->>DB: BEGIN + SELECT order FOR UPDATE
+    DB-->>API: check replay / paid_at / CANCELLED / exact amount
+    API->>DB: INSERT payment_events ON CONFLICT DO NOTHING
+    API->>DB: UPDATE orders SET paid_at=now, version=version+1 (status stays PLACED)
+    DB-->>API: COMMIT
+    API-->>P: 200 {"received":true,"order_id":"...","payment_status":"PAID"}
+```
+
+## Target Data Model Outline (Phases 06–08)
 - `orders` — customer/restaurant refs, pickup/delivery coordinate snapshots, exact `NUMERIC` total, `paid_at`, `status` (`PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`), nullable `assigned_rider_id`, version, timestamps.
 - `order_status_history` — immutable audit trail of legal transitions.
 - `order_idempotency` — unique `(customer_id, key)` storing request fingerprint and creation snapshot.
