@@ -90,3 +90,31 @@ jobs:
           done
           test "$(docker inspect -f '{{.State.Health.Status}}' tomato-live-perf-backend)" = "healthy"
           python scripts/simulate.py --profile smoke --base-url http://127.0.0.1:19090 --audit-pg-container tomato-live-perf-postgres --run-id ci-smoke
+
+  frontend-verify:
+    name: Verify Frontend (React + TypeScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Build production bundle
+        run: npm run build

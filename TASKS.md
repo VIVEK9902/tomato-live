@@ -12,7 +12,8 @@
 | 08 | Atomic offer accept, pickup, delivery, capacity release | Mandatory | Done (Local + CI) | Pushed `2a8fe52`; CI passed ([run 52079972769](https://github.com/VIVEK9902/tomato-live/actions/runs/52079972769), 0 warnings) |
 | 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Done (Local + CI) | Pushed `aa2a7a4`; CI passed ([run 52087848144](https://github.com/VIVEK9902/tomato-live/actions/runs/52087848144)) |
 | 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report (`M7`) | Mandatory | Done (Local + CI) | Pushed `0ffe618`; CI passed ([run 52091582081](https://github.com/VIVEK9902/tomato-live/actions/runs/52091582081)) |
-| 11 | Race tests (`G1`), load simulator 200/300 orders (`G2`), SQL audit & contract regression | Mandatory | Done (Local) | `41` unit + `58` ITs (`99/99`), `5/5` sim unit tests, `15/15` contracts, `smoke`/`sat`/`std` 200/`eval` 300 `PASS` + `db_audit=PASS`; push/CI next |
+| 11 | Race tests (`G1`), load simulator 200/300 orders (`G2`), SQL audit & contract regression | Mandatory | Done (Local + CI) | Pushed `902c421`; CI passed ([run 52095673073](https://github.com/VIVEK9902/tomato-live/actions/runs/52095673073)) |
+| 12A | React + TypeScript Vite frontend initialization (no Tailwind/shadcn/UI yet) | Setup | Done (Local) | Manual Tailwind setup by owner pending; push/CI next |
 | 12 | Atomic Redis rate limiting + optional minimal demo UI | Optional | Pending | Skip if time is tight |
 | 13 | Public verification, full docs, secret scan, 20-min walkthrough prep | Mandatory | Pending | — |
 
@@ -121,4 +122,13 @@
 - [x] Run `.\mvnw.cmd -B clean verify` (`41` unit + `58` ITs = `99/99` passed) and `5/5` simulator unit tests
 - [x] Execute `check_contracts.py`, `smoke`, `saturation` (clean), `standard` (200/200), and `evaluation` (300/300 / 120s) — all `PASS`, `db_audit=PASS`, `0` errors
 - [x] Fix official `M1`–`M7`/`G1`/`G2`/`Bonus` mapping in `README.md`/`TASKS.md`, write `docs/PERFORMANCE.md`, and extend `.github/workflows/ci.yml` with isolated smoke/contract job
+- [x] Commit, push to `origin main` (`902c421`), and verify GitHub Actions CI run ([52095673073](https://github.com/VIVEK9902/tomato-live/actions/runs/52095673073), `success`)
+
+## Phase 12A Checklist
+- [x] Scaffold `frontend/` via `npm create vite@latest frontend -- --template react-ts` (default CSS and landing page preserved; Tailwind and shadcn/ui NOT installed)
+- [x] Install approved dependencies (`react-router-dom`, `axios`, `@tanstack/react-query`, `zustand`, `lucide-react`, `recharts`, `leaflet`, `react-leaflet`, `@types/leaflet`)
+- [x] Create 14 feature-oriented directories under `frontend/src/`, add `frontend/.env.example`, and update `.gitignore`
+- [x] Add `frontend-verify` Node 22 job (`npm ci`, `npm run lint`, `npm run build`) to `.github/workflows/ci.yml`
+- [x] Verify `npm run lint` (`oxlint`, 0 warnings/errors), `vite build` (`361ms`), and `npm run dev` (`http://localhost:5173` HTTP `200`, `id="root"`); local `tsc -b` blocked only by throttled `@typescript/typescript-win32-x64@7.1.2` download (~8 KB/s) — full `tsc -b && vite build` verified in Linux CI
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run
+- [ ] Manual Tailwind CSS configuration by owner (before Phase 12B)
