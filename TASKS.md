@@ -13,7 +13,8 @@
 | 09 | Authenticated SSE tracking (`GET /api/orders/{id}/track`) & moving ETA | Mandatory | Done (Local + CI) | Pushed `aa2a7a4`; CI passed ([run 52087848144](https://github.com/VIVEK9902/tomato-live/actions/runs/52087848144)) |
 | 10 | Grounded AI support (`POST /api/support/ask`) & deterministic ops report (`M7`) | Mandatory | Done (Local + CI) | Pushed `0ffe618`; CI passed ([run 52091582081](https://github.com/VIVEK9902/tomato-live/actions/runs/52091582081)) |
 | 11 | Race tests (`G1`), load simulator 200/300 orders (`G2`), SQL audit & contract regression | Mandatory | Done (Local + CI) | Pushed `902c421`; CI passed ([run 52095673073](https://github.com/VIVEK9902/tomato-live/actions/runs/52095673073)) |
-| 12A | React + TypeScript Vite frontend initialization (no Tailwind/shadcn/UI yet) | Setup | Done (Local) | Manual Tailwind setup by owner pending; push/CI next |
+| 12A | React + TypeScript Vite frontend initialization (no Tailwind/shadcn/UI yet) | Setup | Done (Local + CI) | Pushed `c137feba`; CI passed ([run 52128435778](https://github.com/VIVEK9902/tomato-live/actions/runs/52128435778)) |
+| 12B | Verify owner's manual Tailwind CSS v4 setup & frontend build | Setup | Done (Local) | Owner configured Tailwind v4; `oxlint` + local `tsc -b && vite build` + emitted CSS verified; live browser check unverified (`chrome_devtools` MCP unavailable); CI next |
 | 12 | Atomic Redis rate limiting + optional minimal demo UI | Optional | Pending | Skip if time is tight |
 | 13 | Public verification, full docs, secret scan, 20-min walkthrough prep | Mandatory | Pending | — |
 
@@ -130,5 +131,15 @@
 - [x] Create 14 feature-oriented directories under `frontend/src/`, add `frontend/.env.example`, and update `.gitignore`
 - [x] Add `frontend-verify` Node 22 job (`npm ci`, `npm run lint`, `npm run build`) to `.github/workflows/ci.yml`
 - [x] Verify `npm run lint` (`oxlint`, 0 warnings/errors), `vite build` (`361ms`), and `npm run dev` (`http://localhost:5173` HTTP `200`, `id="root"`); local `tsc -b` blocked only by throttled `@typescript/typescript-win32-x64@7.1.2` download (~8 KB/s) — full `tsc -b && vite build` verified in Linux CI
+- [x] Commit, push to `origin main` (`c137feba`), and verify GitHub Actions CI run ([52128435778](https://github.com/VIVEK9902/tomato-live/actions/runs/52128435778), `success`)
+- [x] Manual Tailwind CSS configuration by owner (Vivek Kumar)
+
+## Phase 12B Checklist
+- [x] Verify owner's manual Tailwind CSS v4 setup (`tailwindcss@^4.3.5`, `@tailwindcss/vite@^4.3.5`, single plugin in `vite.config.ts`, single `@import "tailwindcss";` in `src/index.css` loaded by `src/main.tsx`) and leave it unchanged
+- [x] Audit `frontend/package-lock.json` diff (Tailwind v4 + dependencies and npm `dev` flag recalculations only)
+- [x] Verify local Windows `tsc -b && vite build` (`@typescript/typescript-win32-x64` now present) and `npm run lint` (`oxlint`, 0 warnings/0 errors)
+- [x] Verify emitted Tailwind utility selectors (`.flex`, `.gap-\[13px\]`, `.p-\[17px\]`, `.w-\[217px\]`) and `@media (width >= 48rem)` (`.md\:w-\[317px\]`) on Vite dev (`/src/index.css?direct`) and production preview (`/assets/index-DN9rMEba.css`) using a temporary reversible probe
+- [ ] Real browser computed-style & console checks at `390px` and `1440px` — **unverified** (`chrome_devtools` MCP unavailable in session)
+- [x] Remove temporary probe, confirm clean `frontend/src/App.tsx`, and rerun final `npm run lint` and `npm run build`
+- [x] Document starter `frontend/src/App.css` constraints (undefined CSS variables after `index.css` replacement; cleanup deferred to dashboard phase)
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run
-- [ ] Manual Tailwind CSS configuration by owner (before Phase 12B)
