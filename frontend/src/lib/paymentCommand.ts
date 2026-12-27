@@ -8,10 +8,22 @@ export function isValidUuid(value: string): boolean {
 }
 
 /**
- * Builds the exact local terminal payment simulation command strictly from a
- * validated server UUID and exact order total. Never embeds any secret.
+ * Build a terminal command for the configured API origin.
+ * Only canonical web origins with a restricted ASCII host are safe to copy into a shell.
  */
-export function buildLocalPaymentCommand(orderId: string, total: number | string): string | null {
+export function buildPaymentCommand(orderId: string, total: number | string, apiBaseUrl: string): string | null {
+  let api: URL
+  try {
+    api = new URL(apiBaseUrl)
+  } catch {
+    return null
+  }
+  // Never put URL credentials, arbitrary paths, query strings or shell syntax on the clipboard.
+  if (apiBaseUrl !== api.origin && apiBaseUrl !== api.origin + '/') return null
+  if (!/^[a-z0-9.-]+$/.test(api.hostname)) return null
+  const loopback = api.hostname === 'localhost' || api.hostname === '127.0.0.1'
+  if (api.protocol !== 'https:' && !(loopback && api.protocol === 'http:')) return null
+
   const cleanId = orderId.trim()
   if (!UUID_PATTERN.test(cleanId)) {
     return null
@@ -21,5 +33,5 @@ export function buildLocalPaymentCommand(orderId: string, total: number | string
     return null
   }
   const normalized = Number(amountStr).toFixed(2)
-  return `python scripts/send-payment.py --order-id ${cleanId} --amount ${normalized}`
+  return `python scripts/send-payment.py --base-url ${api.origin} --order-id ${cleanId} --amount ${normalized}`
 }

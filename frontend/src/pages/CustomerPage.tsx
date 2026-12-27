@@ -21,7 +21,7 @@ import { TrackingMap } from '../components/TrackingMap.tsx'
 import { AppShell } from '../layouts/AppShell.tsx'
 import { useOrderTracking } from '../hooks/useOrderTracking.ts'
 import { ActionGuard } from '../lib/actionGuard.ts'
-import { DEFAULT_DEMO_DELIVERY } from '../lib/config.ts'
+import { API_BASE_URL, DEFAULT_DEMO_DELIVERY } from '../lib/config.ts'
 import { ApiClientError, isAmbiguousWriteError } from '../lib/errors.ts'
 import {
   formatEta,
@@ -35,7 +35,7 @@ import {
   resolveOrderDraft,
   type PendingOrderDraft,
 } from '../lib/idempotency.ts'
-import { buildLocalPaymentCommand, isValidUuid } from '../lib/paymentCommand.ts'
+import { buildPaymentCommand, isValidUuid } from '../lib/paymentCommand.ts'
 import { createActorApi } from '../services/api.ts'
 import { createActorClient } from '../services/http.ts'
 import { selectDemoRoleActor, useSessionStore } from '../stores/sessionStore.ts'
@@ -337,7 +337,7 @@ export function CustomerPage() {
   }
 
   const paymentCommand = restOrder
-    ? buildLocalPaymentCommand(restOrder.id, restOrder.total)
+    ? buildPaymentCommand(restOrder.id, restOrder.total, API_BASE_URL)
     : null
 
   const handleCopyCommand = async () => {
@@ -688,7 +688,7 @@ export function CustomerPage() {
                   <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950">
                     <p className="flex items-center gap-1.5 font-semibold">
                       <Terminal className="h-3.5 w-3.5" aria-hidden="true" />
-                      Local signed payment step
+                      Signed demo payment
                     </p>
                     <p>
                       Run at the <strong>repository root</strong> with{' '}
@@ -712,7 +712,7 @@ export function CustomerPage() {
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            Copy local payment command
+                            Copy payment command
                           </>
                         )}
                       </button>

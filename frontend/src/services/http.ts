@@ -1,5 +1,5 @@
 import axios, { AxiosError, type AxiosInstance } from 'axios'
-import { API_BASE_URL, assertSameBackendOrigin } from '../lib/config.ts'
+import { API_BASE_URL, API_CONFIG_ERROR, assertSameBackendOrigin } from '../lib/config.ts'
 import { ApiClientError, toApiClientErrorFromResponse } from '../lib/errors.ts'
 
 export interface ActorClientOptions {
@@ -14,11 +14,12 @@ export interface ActorClientOptions {
  * Never mutates global Axios defaults so concurrent role views cannot leak credentials.
  */
 export function createActorClient(options: ActorClientOptions = {}): AxiosInstance {
-  const baseUrl = (options.baseUrl ?? API_BASE_URL).replace(/\/+$/, '')
+  const rawBase = options.baseUrl ?? API_BASE_URL
+  const baseUrl = rawBase.replace(/\/+$/, '')
   const token = options.token
 
   const client = axios.create({
-    baseURL: baseUrl,
+    baseURL: baseUrl || undefined,
     timeout: options.timeoutMs ?? 15_000,
     headers: {
       Accept: 'application/json',
@@ -26,6 +27,14 @@ export function createActorClient(options: ActorClientOptions = {}): AxiosInstan
   })
 
   client.interceptors.request.use((config) => {
+    if (!baseUrl) {
+      throw new ApiClientError({
+        status: 0,
+        code: 'CONFIG_ERROR',
+        message: API_CONFIG_ERROR ?? 'Backend API origin is not configured.',
+        isNetworkError: true,
+      })
+    }
     const rawUrl = config.url ?? ''
     const resolved = assertSameBackendOrigin(rawUrl, baseUrl)
     config.url = resolved

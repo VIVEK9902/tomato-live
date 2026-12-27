@@ -1,4 +1,4 @@
-import { API_BASE_URL, assertSameBackendOrigin } from '../lib/config.ts'
+import { API_BASE_URL, API_CONFIG_ERROR, assertSameBackendOrigin } from '../lib/config.ts'
 import { ApiClientError, toApiClientErrorFromResponse } from '../lib/errors.ts'
 import { SseStreamParser, type ParsedSseEvent } from '../lib/sseParser.ts'
 
@@ -16,7 +16,7 @@ export interface StreamOrderTrackingOptions {
 export function isNonRetryableSseError(err: unknown): boolean {
   return (
     err instanceof ApiClientError &&
-    (err.status === 401 || err.status === 403 || err.status === 404)
+    (err.status === 401 || err.status === 403 || err.status === 404 || err.code === 'CONFIG_ERROR')
   )
 }
 
@@ -27,6 +27,13 @@ export function isNonRetryableSseError(err: unknown): boolean {
  */
 export async function streamOrderTracking(options: StreamOrderTrackingOptions): Promise<void> {
   const baseUrl = (options.baseUrl ?? API_BASE_URL).replace(/\/+$/, '')
+  if (!baseUrl) {
+    throw new ApiClientError({
+      status: 0,
+      code: 'CONFIG_ERROR',
+      message: API_CONFIG_ERROR ?? 'Backend API origin is not configured.',
+    })
+  }
   const url = assertSameBackendOrigin(
     `/api/orders/${encodeURIComponent(options.orderId)}/track`,
     baseUrl,

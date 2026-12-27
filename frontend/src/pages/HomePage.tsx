@@ -1,14 +1,14 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Bike, KeyRound, Play, ShieldAlert, Store, User } from 'lucide-react'
 import { TomatoLogo } from '../components/TomatoLogo.tsx'
 import { ErrorBanner } from '../components/ErrorBanner.tsx'
 import { ActionGuard } from '../lib/actionGuard.ts'
-import { API_BASE_URL, DEMO_CENTER } from '../lib/config.ts'
-import { ApiClientError } from '../lib/errors.ts'
+import { API_BASE_URL, API_CONFIG_ERROR, DEMO_CENTER } from '../lib/config.ts'
+import { ApiClientError, isCanceledError } from '../lib/errors.ts'
 import { shortId } from '../lib/format.ts'
-import { provisionEvalActors, verifyActorToken } from '../services/api.ts'
+import { provisionEvalActors, verifyActorToken, waitForBackendHealth } from '../services/api.ts'
 import {
   selectAdminActor,
   selectDemoRoleActor,
@@ -45,30 +45,60 @@ export function HomePage() {
   const setActiveActorKey = useSessionStore((s) => s.setActiveActorKey)
 
   const [startingDemo, setStartingDemo] = useState(false)
+  const [startStatus, setStartStatus] = useState<string | null>(null)
   const [demoError, setDemoError] = useState<unknown>(null)
   const [evalDisabled, setEvalDisabled] = useState(false)
+  const startAbortRef = useRef<AbortController | null>(null)
 
   const [showTokenForm, setShowTokenForm] = useState(false)
   const [tokenInput, setTokenInput] = useState('')
   const [verifyingToken, setVerifyingToken] = useState(false)
   const [tokenError, setTokenError] = useState<unknown>(null)
 
+  useEffect(() => {
+    return () => {
+      startAbortRef.current?.abort()
+    }
+  }, [])
+
   const redirectState = location.state as { from?: string; requiredRole?: ActorRole } | null
 
+  const handleCancelStartDemo = () => {
+    startAbortRef.current?.abort()
+    setStartStatus(null)
+    setStartingDemo(false)
+  }
+
   const handleStartDemo = async () => {
+    if (API_CONFIG_ERROR) {
+      setDemoError(new Error(API_CONFIG_ERROR))
+      return
+    }
     setDemoError(null)
     setEvalDisabled(false)
 
     await guardRef.current.run('start-demo', async () => {
+      const controller = new AbortController()
+      startAbortRef.current = controller
       setStartingDemo(true)
+      setStartStatus('Checking backend readiness…')
       try {
-        const provisioned = await provisionEvalActors({
-          riders: 1,
-          restaurants: 1,
-          customers: 1,
-          near: { lat: DEMO_CENTER.lat, lng: DEMO_CENTER.lng },
-          rider_capacity: 2,
+        await waitForBackendHealth({
+          signal: controller.signal,
+          onProgress: (p) => setStartStatus(p.message),
         })
+
+        setStartStatus('Provisioning synthetic demo actors…')
+        const provisioned = await provisionEvalActors(
+          {
+            riders: 1,
+            restaurants: 1,
+            customers: 1,
+            near: { lat: DEMO_CENTER.lat, lng: DEMO_CENTER.lng },
+            rider_capacity: 2,
+          },
+          { signal: controller.signal },
+        )
 
         const riderSeed = provisioned.riders[0]
         const restaurantSeed = provisioned.restaurants[0]
@@ -78,10 +108,11 @@ export function HomePage() {
         }
 
         // Verify every issued identity through GET /api/auth/me before trusting roles or IDs.
+        setStartStatus('Verifying issued actor identities…')
         const [customerMe, restaurantMe, riderMe] = await Promise.all([
-          verifyActorToken(customerSeed.token),
-          verifyActorToken(restaurantSeed.token),
-          verifyActorToken(riderSeed.token),
+          verifyActorToken(customerSeed.token, { signal: controller.signal }),
+          verifyActorToken(restaurantSeed.token, { signal: controller.signal }),
+          verifyActorToken(riderSeed.token, { signal: controller.signal }),
         ])
 
         if (
@@ -101,6 +132,10 @@ export function HomePage() {
         })
         navigate('/customer')
       } catch (err) {
+        if (isCanceledError(err)) {
+          setStartStatus(null)
+          return
+        }
         if (err instanceof ApiClientError && err.status === 404) {
           setEvalDisabled(true)
           setShowTokenForm(true)
@@ -117,6 +152,8 @@ export function HomePage() {
           setDemoError(err)
         }
       } finally {
+        startAbortRef.current = null
+        setStartStatus(null)
         setStartingDemo(false)
       }
     })
@@ -162,10 +199,20 @@ export function HomePage() {
             <p className="text-sm text-ink-muted">
               Live food delivery dispatch, SSE tracking, and grounded support connected directly to
               the Spring Boot API at{' '}
-              <span className="font-mono text-xs text-ink break-all">{API_BASE_URL}</span>.
+              <span className="font-mono text-xs text-ink break-all">
+                {API_BASE_URL || 'unconfigured backend origin'}
+              </span>
+              .
             </p>
           </div>
         </div>
+
+        {API_CONFIG_ERROR && (
+          <ErrorBanner
+            title="Configuration error"
+            error={new Error(API_CONFIG_ERROR)}
+          />
+        )}
 
         {redirectState?.requiredRole && (
           <ErrorBanner
@@ -187,13 +234,29 @@ export function HomePage() {
           in the demo roster.
         </p>
 
+        {startStatus && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-warm bg-surface-muted px-3.5 py-2.5 text-sm text-ink"
+          >
+            <span>{startStatus}</span>
+            <button
+              type="button"
+              onClick={handleCancelStartDemo}
+              className="rounded border border-border-warm bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-canvas"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
         {demoError !== null && <ErrorBanner error={demoError} />}
 
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => void handleStartDemo()}
-            disabled={startingDemo}
+            disabled={startingDemo || Boolean(API_CONFIG_ERROR)}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-tomato px-4 py-2.5 text-sm font-medium text-white hover:bg-tomato-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Play className="h-4 w-4 fill-current" aria-hidden="true" />
@@ -206,7 +269,8 @@ export function HomePage() {
               setShowTokenForm((v) => !v)
               setTokenError(null)
             }}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-border-warm bg-surface px-4 py-2.5 text-sm font-medium text-ink hover:bg-surface-muted"
+            disabled={Boolean(API_CONFIG_ERROR)}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-border-warm bg-surface px-4 py-2.5 text-sm font-medium text-ink hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60"
           >
             <KeyRound className="h-4 w-4" aria-hidden="true" />
             Use existing token

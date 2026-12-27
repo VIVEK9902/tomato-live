@@ -15,7 +15,8 @@
 | 11 | Race tests (`G1`), load simulator 200/300 orders (`G2`), SQL audit & contract regression | Mandatory | Done (Local + CI) | Pushed `902c421`; CI passed ([run 52095673073](https://github.com/VIVEK9902/tomato-live/actions/runs/52095673073)) |
 | 12A | React + TypeScript Vite frontend initialization (no Tailwind/shadcn/UI yet) | Setup | Done (Local + CI) | Pushed `c137feba`; CI passed ([run 52128435778](https://github.com/VIVEK9902/tomato-live/actions/runs/52128435778)) |
 | 12B | Verify owner's manual Tailwind CSS v4 setup & frontend build | Setup | Done (Local + CI) | Pushed `a5426cc`; CI passed ([run 52133062663](https://github.com/VIVEK9902/tomato-live/actions/runs/52133062663)); browser check unverified |
-| 12C | Backend CORS + full React live delivery demo + tests + Vercel SPA config | Integration | Done (Local) | `107/107` Java, `5/5` Python, `10/10` frontend, `14/14` live cross-origin API/SSE checks; interactive browser check unverified; push/CI next |
+| 12C | Backend CORS + full React live delivery demo + tests + Vercel SPA config | Integration | Done (Local + CI) | Pushed `ec61d6d`; CI passed ([run 52137867053](https://github.com/VIVEK9902/tomato-live/actions/runs/52137867053)) |
+| 13A | Map teardown fix, `--base-url` payment command, CSS dedup, prod API origin guard, cold-start health check, Playwright E2E | Release Prep | Done (Local) | `oxlint` `0/0`, `13/13` tests, 3 origin builds, Playwright Chromium E2E passed (`0` page errors); push/CI next |
 | 12 | Atomic Redis rate limiting + optional minimal demo UI | Optional | Pending | Skip if time is tight |
 | 13 | Public verification, full docs, secret scan, 20-min walkthrough prep | Mandatory | Pending | — |
 
@@ -155,4 +156,14 @@
 - [x] Verify `oxlint` (`0` warnings/errors), `npm test` (`10/10`), `tsc -b && vite build`, `mvnw.cmd -B clean verify` (`45` unit + `62` IT = `107/107`), `scripts/test_simulator.py` (`5/5`), local backend container CORS update, and `14/14` live cross-origin API/payment/dispatch/SSE/ETA/reconnect/cancel checks
 - [ ] Interactive real-browser walkthrough (`390px`/`768px`/`1440px`) — **unverified** (`chrome_devtools` MCP unavailable in session)
 - [x] Document Vercel SPA config, CORS, terminal payment prerequisite, and limitations in `docs/DEPLOYMENT.md`, `README.md`, and `TASKS.md`
+- [x] Commit, push to `origin main` (`ec61d6d`), and verify GitHub Actions CI run ([52137867053](https://github.com/VIVEK9902/tomato-live/actions/runs/52137867053), `success`)
+
+## Phase 13 (Part A) Checklist
+- [x] Apply reviewed patch (`TrackingMap.tsx` `animate: false`, `paymentCommand.ts` strict origin + `--base-url`, `CustomerPage.tsx` copy/display alignment, updated unit tests)
+- [x] Deduplicate `frontend/src/index.css` (single Tailwind import, Leaflet import, theme, base block, `.leaflet-container`)
+- [x] Enforce strict `VITE_API_BASE_URL` origin validation (`resolveApiConfig` blocks silent localhost fallback in production builds and rejects `/api`, paths, credentials, queries, fragments)
+- [x] Add cancellable bounded `GET /actuator/health` readiness check (`waitForBackendHealth`) on explicit **Start delivery demo** click (zero write retries, no background keep-alive)
+- [x] Add focused tests for `resolveApiConfig` and `waitForBackendHealth`
+- [x] Update `README.md`, `TASKS.md`, and `docs/DEPLOYMENT.md` (in-memory session reload, **Start demo pings**, 60s offline rule, evaluator walkthrough, Render + Neon + Vercel ₹0 checklist)
+- [x] Run `npm run lint`, `npm test` (`13/13`), `npm run build` (unset, `https://tomato-placeholder.invalid`, and `http://localhost:9090`), and Playwright Chromium checks at `390px`/`768px`/`1440px` (`0` page errors, tile-abort fallback/unmount clean, ETA `668s → 629s`, cancel, admin guard, logout, reload clear)
 - [ ] Commit, push to `origin main`, and verify GitHub Actions CI run

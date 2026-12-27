@@ -1,4 +1,5 @@
 import type { AxiosInstance } from 'axios'
+import { ApiClientError, isCanceledError } from '../lib/errors.ts'
 import type {
   AcceptOfferResponse,
   AdminDelaysResponse,
@@ -17,6 +18,120 @@ import type {
   UpdateOrderStatusRequest,
 } from '../types/api.ts'
 import { createActorClient } from './http.ts'
+
+export interface HealthWaitProgress {
+  attempt: number
+  elapsedSeconds: number
+  message: string
+}
+
+function isUpHealthPayload(data: unknown): boolean {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    !Array.isArray(data) &&
+    (data as { status?: unknown }).status === 'UP'
+  )
+}
+
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, ms))
+  }
+  if (signal.aborted) {
+    const err = new Error('Aborted')
+    err.name = 'AbortError'
+    return Promise.reject(err)
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      const err = new Error('Aborted')
+      err.name = 'AbortError'
+      reject(err)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+/**
+ * Cancellable, bounded GET /actuator/health readiness check used only on an explicit
+ * Start delivery demo click so sleeping free hosts can wake before POST /api/eval/actors.
+ * Never retries writes and never runs in the background.
+ */
+export async function waitForBackendHealth(options?: {
+  signal?: AbortSignal
+  baseUrl?: string
+  maxWaitMs?: number
+  retryDelayMs?: number
+  requestTimeoutMs?: number
+  onProgress?: (progress: HealthWaitProgress) => void
+  healthCheckFn?: (signal?: AbortSignal) => Promise<unknown>
+}): Promise<void> {
+  const maxWaitMs = options?.maxWaitMs ?? 65_000
+  const retryDelayMs = options?.retryDelayMs ?? 3_000
+  const requestTimeoutMs = options?.requestTimeoutMs ?? 8_000
+  const startedAt = Date.now()
+  const deadline = startedAt + maxWaitMs
+  const client = options?.healthCheckFn
+    ? null
+    : createActorClient({ baseUrl: options?.baseUrl, timeoutMs: requestTimeoutMs })
+
+  let attempt = 0
+  while (true) {
+    attempt += 1
+    const elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000)
+    options?.onProgress?.({
+      attempt,
+      elapsedSeconds,
+      message:
+        attempt === 1
+          ? 'Checking backend readiness…'
+          : `Waiting for backend to wake… (attempt ${attempt}, ${elapsedSeconds}s elapsed)`,
+    })
+
+    try {
+      const payload = options?.healthCheckFn
+        ? await options.healthCheckFn(options.signal)
+        : (await client!.get<unknown>('/actuator/health', { signal: options?.signal })).data
+
+      if (isUpHealthPayload(payload)) {
+        return
+      }
+      throw new ApiClientError({
+        status: 503,
+        code: 'BACKEND_NOT_READY',
+        message: 'Backend /actuator/health did not return {"status":"UP"}.',
+      })
+    } catch (err) {
+      if (options?.signal?.aborted || isCanceledError(err)) {
+        throw err
+      }
+      if (
+        err instanceof ApiClientError &&
+        (err.code === 'CONFIG_ERROR' || (err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429))
+      ) {
+        throw err
+      }
+      const remainingMs = deadline - Date.now()
+      if (remainingMs <= 0) {
+        throw new ApiClientError({
+          status: err instanceof ApiClientError ? err.status : 0,
+          code: 'BACKEND_UNAVAILABLE',
+          message:
+            'Backend did not become ready with {"status":"UP"} within the wake window. Free hosts may still be starting or experiencing an outage — wait a moment and try again.',
+          requestId: err instanceof ApiClientError ? err.requestId : null,
+          isNetworkError: true,
+        })
+      }
+      await abortableDelay(Math.min(retryDelayMs, remainingMs), options?.signal)
+    }
+  }
+}
 
 export async function provisionEvalActors(
   request: EvalActorsRequest,

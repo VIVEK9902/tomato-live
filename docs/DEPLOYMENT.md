@@ -130,6 +130,22 @@ No deployment has been executed yet. When ready to host the React demo frontend 
    - Never put `GROQ_API_KEY`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, DB/Redis URLs, or issued tokens in `VITE_*` variables.
 4. Set `CORS_ALLOWED_ORIGINS=https://<your-vercel-domain>` (comma-separated if you also keep `http://localhost:5173`) on the **backend** service so cross-origin `Authorization`, `Idempotency-Key`, `X-Request-Id`, `Retry-After`, and authenticated SSE calls succeed without wildcards or cookie credentials.
 
-### 9. Cost, Sleep, and Availability Window Notes
+### 9. Evaluator Demo Walkthrough & Session Limitations (Phase 13)
+- **In-memory session lifecycle:** Bearer JWTs are stored strictly in memory (never in `localStorage`, `sessionStorage`, URLs, or `VITE_*` variables). **Reloading or closing the browser tab clears all active sessions** and returns to `/`.
+- **Cold starts:** Free-tier hosts may sleep after idle periods. Clicking **Start delivery demo** first runs a cancellable, bounded `GET /actuator/health` readiness check requiring `{"status":"UP"}` before sending a single `POST /api/eval/actors` (no automatic write retries, no background keep-alive traffic).
+- **Rider freshness (60s rule):** The rider goes offline automatically after **60 seconds of silence**. Toggle **Start demo pings** in the header (or Rider console) before waiting for dispatch offers so pings run every `~5s` using the rider's own token even while viewing Customer or Restaurant tabs.
+- **Short repeatable walkthrough:**
+  1. Open `/` and click **Start delivery demo** (creates 1 customer, 1 restaurant, 1 rider capacity 2 near `16.5062, 80.6480`).
+  2. Click **Start demo pings** in the header so the rider stays online.
+  3. On **Customer**, place an order (`250.00` mock total). Copy the displayed command (`python scripts/send-payment.py --base-url <API_ORIGIN> --order-id <UUID> --amount 250.00`) and run it at the **repository root** with `PAYMENT_WEBHOOK_SECRET` set privately in your shell environment (a root `.env` file alone is not loaded by Python).
+  4. Click **Refresh order** (or **Watch payment**) until `payment_status` becomes `PAID` (`status` remains `PLACED`).
+  5. Switch to **Restaurant**, click **Accept**, then click **Mark ready** (enqueues the durable dispatch job).
+  6. Switch to **Rider**, accept **Offer available** (order stays `READY`).
+  7. Switch back to **Customer** and observe live SSE updates, moving rider marker, and updated ETA as pings continue.
+  8. On **Rider**, click **Mark picked up**, watch live movement/ETA on **Customer**, then click **Mark delivered** (clears live rider coordinates on Customer and on reconnect).
+  9. *(Optional)* On **Customer**, click a suggested prompt chip and submit **Ask support**; for **Admin** delay evidence, sign in separately via **Use existing token** on `/` with an operator-provisioned `ADMIN` JWT (`GET /api/admin/delays`).
+- **Avoid public load testing:** Never run the 300-order evaluation simulator against a free public host.
+
+### 10. Cost, Sleep, and Availability Window Notes
 - Assessment requires the live service to remain accessible through **31 January 2027**.
 - **Trial / Free tier risks:** Free/trial Railway plans may have credit caps, ephemeral disk resets on free plugins, or auto-sleep settings that cause cold-start latency. Disable serverless/sleep on `backend` if available and verify remaining credits/plan expiry cover through **31 January 2027** before final submission.

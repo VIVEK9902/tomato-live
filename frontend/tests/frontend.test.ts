@@ -2,15 +2,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import axios from 'axios'
 import { ActionGuard } from '../src/lib/actionGuard.ts'
-import { assertSameBackendOrigin } from '../src/lib/config.ts'
+import { assertSameBackendOrigin, resolveApiConfig } from '../src/lib/config.ts'
 import { ApiClientError, toApiClientErrorFromResponse } from '../src/lib/errors.ts'
 import { formatEta } from '../src/lib/format.ts'
 import { mergeOrderIfNewer, resolveOrderDraft } from '../src/lib/idempotency.ts'
-import { buildLocalPaymentCommand } from '../src/lib/paymentCommand.ts'
+import { buildPaymentCommand } from '../src/lib/paymentCommand.ts'
 import { computeNextSimulatedPosition } from '../src/lib/riderRoute.ts'
 import { SseStreamParser, type ParsedSseEvent } from '../src/lib/sseParser.ts'
 import { applyTrackingEvent, createInitialTrackingState } from '../src/lib/trackingState.ts'
-import { fetchAllRiderActiveAssignments, type ActorApi } from '../src/services/api.ts'
+import { fetchAllRiderActiveAssignments, waitForBackendHealth, type ActorApi } from '../src/services/api.ts'
 import { createActorClient } from '../src/services/http.ts'
 import { isNonRetryableSseError, streamOrderTracking } from '../src/services/sse.ts'
 import {
@@ -365,12 +365,95 @@ test('error envelope parses Retry-After and ETA formatter never renders unavaila
   assert.equal(formatEta(0, true), 'Arrived')
 })
 
-test('local payment command validates UUID and amount and omits secrets', () => {
-  assert.equal(buildLocalPaymentCommand('not-a-uuid; rm -rf /', 250), null)
-  assert.equal(buildLocalPaymentCommand(ORDER_ID, 0), null)
-  assert.equal(
-    buildLocalPaymentCommand(ORDER_ID, 250),
-    `python scripts/send-payment.py --order-id ${ORDER_ID} --amount 250.00`,
+test('signed demo command targets the configured API without including credentials', () => {
+  const local = 'http://localhost:9090'
+  assert.equal(buildPaymentCommand('invalid', 250, local), null)
+  assert.equal(buildPaymentCommand(ORDER_ID, 0, local), null)
+  for (const origin of [local, 'http://127.0.0.1:19090', 'https://api.example.com']) {
+    assert.equal(
+      buildPaymentCommand(ORDER_ID, 250, origin),
+      `python scripts/send-payment.py --base-url ${origin} --order-id ${ORDER_ID} --amount 250.00`,
+    )
+  }
+})
+
+test('payment command rejects unsafe origins and malformed values', () => {
+  for (const base of ['', 'http://example.com', 'https://x.example;echo', 'https://user@api.test',
+    'https://api.test/detail', 'https://api.test?x=1', 'https://api.test#section', 'https://api.test&x']) {
+    assert.equal(buildPaymentCommand(ORDER_ID, 250, base), null)
+  }
+  assert.equal(buildPaymentCommand(ORDER_ID, '250.001', 'https://api.example.com'), null)
+})
+
+test('resolveApiConfig rejects localhost fallback in prod and rejects paths, credentials, queries, or non-https origins', () => {
+  assert.deepEqual(resolveApiConfig(undefined, false), {
+    apiBaseUrl: 'http://localhost:9090',
+    error: null,
+  })
+  const missingProd = resolveApiConfig(undefined, true)
+  assert.equal(missingProd.apiBaseUrl, null)
+  assert.match(missingProd.error ?? '', /VITE_API_BASE_URL/)
+
+  assert.deepEqual(resolveApiConfig('https://tomato-placeholder.invalid/', true), {
+    apiBaseUrl: 'https://tomato-placeholder.invalid',
+    error: null,
+  })
+  assert.deepEqual(resolveApiConfig('http://localhost:9090', true), {
+    apiBaseUrl: 'http://localhost:9090',
+    error: null,
+  })
+
+  for (const bad of [
+    'https://api.example.com/api',
+    'https://api.example.com/v1',
+    'https://user:pass@api.example.com',
+    'https://api.example.com?foo=1',
+    'https://api.example.com#frag',
+    'http://api.example.com',
+    'not-a-url',
+  ]) {
+    const res = resolveApiConfig(bad, true)
+    assert.equal(res.apiBaseUrl, null, `expected ${bad} to be rejected`)
+    assert.ok(res.error)
+  }
+})
+
+test('waitForBackendHealth polls until genuine UP, cancels cleanly, and bounds wait time', async () => {
+  let calls = 0
+  const progressMessages: string[] = []
+  await waitForBackendHealth({
+    maxWaitMs: 5000,
+    retryDelayMs: 5,
+    onProgress: (p) => progressMessages.push(p.message),
+    healthCheckFn: async () => {
+      calls += 1
+      if (calls === 1) throw new Error('waking')
+      if (calls === 2) return { status: 'DOWN' }
+      return { status: 'UP' }
+    },
+  })
+  assert.equal(calls, 3)
+  assert.equal(progressMessages.length, 3)
+
+  const ac = new AbortController()
+  const waitPromise = waitForBackendHealth({
+    signal: ac.signal,
+    maxWaitMs: 10_000,
+    retryDelayMs: 1000,
+    healthCheckFn: async () => {
+      throw new Error('still sleeping')
+    },
+  })
+  setTimeout(() => ac.abort(), 20)
+  await assert.rejects(waitPromise, (err: unknown) => err instanceof Error && err.name === 'AbortError')
+
+  await assert.rejects(
+    waitForBackendHealth({
+      maxWaitMs: 10,
+      retryDelayMs: 5,
+      healthCheckFn: async () => ({ status: 'STARTING' }),
+    }),
+    (err: unknown) => err instanceof ApiClientError && err.code === 'BACKEND_UNAVAILABLE',
   )
 })
 

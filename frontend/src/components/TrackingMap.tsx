@@ -39,7 +39,7 @@ function FitBounds({
       points.push([riderLat, riderLng])
     }
     const bounds = latLngBounds(points)
-    map.fitBounds(bounds, { padding: [38, 38], maxZoom: 15 })
+    map.fitBounds(bounds, { padding: [38, 38], maxZoom: 15, animate: false })
   }, [map, pickup.lat, pickup.lng, delivery.lat, delivery.lng, riderLat, riderLng])
 
   return null
